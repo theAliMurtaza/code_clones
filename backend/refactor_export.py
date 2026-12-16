@@ -73,6 +73,8 @@ def _function_args(node: ast.FunctionDef) -> list[ast.arg] | None:
 def _can_delegate(source_lines: list[str], canonical: ast.AST, duplicate: ast.AST) -> tuple[bool, str]:
     if not isinstance(canonical, ast.FunctionDef) or not isinstance(duplicate, ast.FunctionDef):
         return False, "Only synchronous top-level Python functions can be delegated automatically"
+    if canonical.name == duplicate.name:
+        return False, "Functions with the same name cannot delegate without recursive rebinding"
     if canonical.decorator_list or duplicate.decorator_list:
         return False, "Decorated functions may change binding behavior"
     if ast.get_docstring(canonical) or ast.get_docstring(duplicate):
@@ -117,8 +119,18 @@ def _plan_for(pair: object) -> dict:
     }
 
 
-def conservative_python_refactor(source: str, pairs: Iterable[object], filename: str) -> tuple[str, list[RefactorChange], list[dict], set[str | int]]:
-    """Apply AST-constrained Type-1/2 rewrites for one Python source file."""
+def _pair_key(pair: object) -> str:
+    identifier = getattr(pair, "id", None)
+    return str(identifier) if identifier is not None else str(id(pair))
+
+
+def conservative_python_refactor(
+    source: str,
+    pairs: Iterable[object],
+    filename: str,
+    approved_type4_ids: set[str],
+) -> tuple[str, list[RefactorChange], list[dict], set[str]]:
+    """Apply AST-constrained Type-1 through approved-Type-4 Python rewrites."""
     source_lines = source.splitlines(keepends=True)
     try:
         module = ast.parse(source)
@@ -133,9 +145,10 @@ def conservative_python_refactor(source: str, pairs: Iterable[object], filename:
         (first_start, first_end), (second_start, second_end) = ranges
         first = _top_level_function_at(module, first_start, first_end)
         second = _top_level_function_at(module, second_start, second_end)
-        pair_id = getattr(pair, "id", None)
-        pair_key = str(pair_id) if pair_id is not None else id(pair)
-        if pair.clone_type not in {"Type-1", "Type-2"}:
+        pair_key = _pair_key(pair)
+        automated_type = pair.clone_type in {"Type-1", "Type-2", "Type-3"}
+        approved_type4 = pair.clone_type == "Type-4" and pair_key in approved_type4_ids
+        if not automated_type and not approved_type4:
             continue
         if not first or not second:
             skipped.append({"file": filename, "lines": ranges, "status": "unchanged",
@@ -173,10 +186,19 @@ def conservative_python_refactor(source: str, pairs: Iterable[object], filename:
             continue
         replacements[second_start] = (second_end, _delegate_wrapper(source_lines, first, second))
         handled_pairs.add(pair_key)
+        action = {
+            "Type-2": "replaced_with_compatibility_wrapper",
+            "Type-3": "consolidated_near_miss_with_compatibility_wrapper",
+            "Type-4": "consolidated_user_approved_semantic_candidate",
+        }[pair.clone_type]
+        reason_text = {
+            "Type-2": f"Replaced duplicate implementation with a wrapper that delegates to earlier canonical function '{first.name}'",
+            "Type-3": f"Consolidated Type-3 candidate into earlier canonical function '{first.name}'; run tests before accepting this automated refactor",
+            "Type-4": f"Applied user-approved Type-4 consolidation into earlier canonical function '{first.name}'; run tests before accepting this refactor",
+        }[pair.clone_type]
         changes.append(RefactorChange(
             file=filename, removed_lines=[second_start, second_end], kept_lines=[first_start, first_end],
-            clone_type="Type-2", action="replaced_with_compatibility_wrapper",
-            reason=f"Replaced duplicate implementation with a wrapper that delegates to earlier canonical function '{first.name}'",
+            clone_type=pair.clone_type, action=action, reason=reason_text,
         ))
 
     if not removals and not replacements:
@@ -195,9 +217,14 @@ def conservative_python_refactor(source: str, pairs: Iterable[object], filename:
     return "".join(output), changes, skipped, handled_pairs
 
 
-def create_refactor_package(source_files: Iterable[object], clone_pairs: Iterable[object]) -> tuple[bytes, dict]:
-    """Build an in-memory ZIP with original paths, conservative rewrites and report."""
+def build_refactor_result(
+    source_files: Iterable[object],
+    clone_pairs: Iterable[object],
+    approved_type4_ids: Iterable[str] = (),
+) -> tuple[dict[str, str], dict]:
+    """Build refactored source content and a report without writing a ZIP."""
     pairs = list(clone_pairs)
+    approved_type4 = {str(identifier) for identifier in approved_type4_ids}
     changes: list[RefactorChange] = []
     unchanged: list[dict] = []
     review_plans: list[dict] = []
@@ -208,7 +235,9 @@ def create_refactor_package(source_files: Iterable[object], clone_pairs: Iterabl
         filename = _safe_member_name(source.filename)
         relevant = [pair for pair in pairs if pair.file_a == filename or pair.file_b == filename]
         if source.language == "python":
-            revised, file_changes, skipped, handled = conservative_python_refactor(source.content, relevant, filename)
+            revised, file_changes, skipped, handled = conservative_python_refactor(
+                source.content, relevant, filename, approved_type4
+            )
             rewritten_files[filename] = revised
             changes.extend(file_changes)
             unchanged.extend(skipped)
@@ -217,8 +246,7 @@ def create_refactor_package(source_files: Iterable[object], clone_pairs: Iterabl
             rewritten_files[filename] = source.content
 
     for pair in pairs:
-        pair_id = getattr(pair, "id", None)
-        pair_key = str(pair_id) if pair_id is not None else id(pair)
+        pair_key = _pair_key(pair)
         if pair_key in handled_pairs:
             continue
         if pair.clone_type in {"Type-3", "Type-4"}:
@@ -239,17 +267,39 @@ def create_refactor_package(source_files: Iterable[object], clone_pairs: Iterabl
         "detected_clone_pairs": len(pairs),
         "unchanged_candidates": unchanged,
         "review_plans": review_plans,
-        "safety_policy": "Type-1 duplicate Python definitions may be removed. Compatible same-file Type-2 Python functions may delegate to a canonical implementation. Type-3 and Type-4 always require review and tests.",
+        "approved_type4_ids": sorted(approved_type4),
+        "type4_approval_candidates": [
+            {
+                "id": _pair_key(pair),
+                "files": [pair.file_a, pair.file_b],
+                "lines": [[pair.lines_a_start, pair.lines_a_end], [pair.lines_b_start, pair.lines_b_end]],
+                "eligible": pair.file_a == pair.file_b,
+                "status": "approved" if _pair_key(pair) in approved_type4 else "needs_approval",
+                "note": "Only same-file, compatible top-level Python functions can be consolidated in this version.",
+            }
+            for pair in pairs if pair.clone_type == "Type-4"
+        ],
+        "safety_policy": "Type-1 definitions are removed when mechanically redundant. Compatible same-file Type-2/Type-3 functions delegate to a canonical implementation. Type-4 is applied only after explicit approval. Test every generated package before use.",
     }
+    return rewritten_files, report
+
+
+def create_refactor_package(
+    source_files: Iterable[object],
+    clone_pairs: Iterable[object],
+    approved_type4_ids: Iterable[str] = (),
+) -> tuple[bytes, dict]:
+    """Build an in-memory ZIP with refactored sources and the review report."""
+    rewritten_files, report = build_refactor_result(source_files, clone_pairs, approved_type4_ids)
     readme = """# CloneScope improved-code package
 
 This package preserves every uploaded source path and applies AST-constrained
-Type-1/Type-2 Python refactors. Review the generated files, run your project
-tests, and inspect `CLONESCOPE_REFACTOR_REPORT.json` before using it in a branch.
+Type-1/Type-2/Type-3 Python refactors. Review the generated files, run your
+project tests, and inspect `CLONESCOPE_REFACTOR_REPORT.json` before use.
 
-Type-3 and Type-4 candidates are plans, not automatic edits: a clone score is
-not proof of equivalence. Their callers, imports and behaviour must be tested
-before one implementation is removed.
+Type-4 candidates are only applied after explicit approval. A clone score is not
+proof of equivalence, so callers, imports and behaviour must be tested before
+using any generated package.
 """
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:

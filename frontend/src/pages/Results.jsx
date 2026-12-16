@@ -164,12 +164,93 @@ function ClonePairCard({ pair, index, defaultOpen, toast, onViewFull }) {
   )
 }
 
+function RefactorPreviewDialog({ preview, approvedType4, setApprovedType4, onRefresh, onDownload, onClose, busy }) {
+  const [selectedFile, setSelectedFile] = useState(preview.files?.[0]?.filename || '')
+  const files = preview.files || []
+  const report = preview.report || {}
+  const selected = files.find(file => file.filename === selectedFile) || files[0]
+  const candidates = report.type4_approval_candidates || []
+  const toggleApproval = (id) => {
+    setApprovedType4(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <div className="w-full max-w-6xl max-h-[92vh] overflow-hidden rounded-2xl border border-b2 bg-s1 shadow-2xl flex flex-col">
+        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-b1">
+          <div>
+            <h2 className="text-base font-bold text-t1">Refactor preview</h2>
+            <p className="text-xs text-t3 mt-1">Type-1 to Type-3 eligible Python clones are consolidated. Type-4 changes require your approval.</p>
+          </div>
+          <button onClick={onClose} className="text-t3 hover:text-t1 text-lg" aria-label="Close refactor preview">×</button>
+        </div>
+
+        <div className="overflow-y-auto p-5 space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="rounded-xl border border-b1 bg-s2 p-3">
+              <div className="text-xl font-bold font-mono text-accent">{report.automatic_change_count || 0}</div>
+              <div className="text-[10px] text-t3 font-mono uppercase">Automatic changes</div>
+            </div>
+            <div className="rounded-xl border border-b1 bg-s2 p-3">
+              <div className="text-xl font-bold font-mono text-amber">{(report.review_plans || []).length}</div>
+              <div className="text-[10px] text-t3 font-mono uppercase">Still needs review</div>
+            </div>
+            <div className="rounded-xl border border-b1 bg-s2 p-3">
+              <div className="text-xl font-bold font-mono text-violet">{candidates.length}</div>
+              <div className="text-[10px] text-t3 font-mono uppercase">Type-4 candidates</div>
+            </div>
+          </div>
+
+          {candidates.length > 0 && (
+            <section className="rounded-xl border border-violet/30 bg-violet/5 p-4">
+              <h3 className="text-sm font-semibold text-t1">Approve Type-4 removals</h3>
+              <p className="text-xs text-t3 mt-1">Approval uses the earlier function as canonical and replaces the later compatible function with a delegating wrapper. Run tests before using the ZIP.</p>
+              <div className="mt-3 space-y-2">
+                {candidates.map(candidate => (
+                  <label key={candidate.id} className={'flex gap-3 rounded-lg border p-3 text-xs ' + (candidate.eligible ? 'border-b1 bg-s2 cursor-pointer' : 'border-b1/50 opacity-60')}>
+                    <input type="checkbox" disabled={!candidate.eligible || busy} checked={approvedType4.includes(candidate.id)} onChange={() => toggleApproval(candidate.id)} />
+                    <span>
+                      <strong className="font-mono text-t2">{candidate.files[0]} L{candidate.lines[0][0]}–{candidate.lines[0][1]}</strong>
+                      <span className="text-t3"> → {candidate.files[1]} L{candidate.lines[1][0]}–{candidate.lines[1][1]}</span>
+                      <span className="block text-[10px] text-t3 mt-1">{candidate.eligible ? 'Eligible for preview after approval.' : candidate.note}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <button onClick={onRefresh} disabled={busy} className="btn btn-ghost btn-sm mt-3">{busy ? 'Refreshing…' : 'Apply approvals to preview'}</button>
+            </section>
+          )}
+
+          <section>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h3 className="text-sm font-semibold text-t1">Improved code preview</h3>
+              {files.length > 1 && <select value={selectedFile} onChange={e => setSelectedFile(e.target.value)} className="bg-s2 border border-b1 rounded-lg px-2 py-1 text-xs font-mono text-t2">{files.map(file => <option key={file.filename} value={file.filename}>{file.filename}</option>)}</select>}
+            </div>
+            {selected ? (
+              <pre className="max-h-80 overflow-auto rounded-xl border border-b1 bg-[#0d1117] p-4 text-xs leading-5 font-mono text-slate-200 whitespace-pre-wrap">{selected.content}</pre>
+            ) : (
+              <div className="rounded-xl border border-b1 bg-s2 p-5 text-xs text-t3">No eligible automatic code rewrite was produced. Review the included report after downloading.</div>
+            )}
+          </section>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-b1 p-4">
+          <button onClick={onClose} className="btn btn-ghost btn-sm">Cancel</button>
+          <button onClick={onDownload} disabled={busy} className="btn btn-primary btn-sm">{busy ? 'Preparing ZIP…' : 'Download improved code'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Results() {
   const { jobResults, setPage, toast, getToken } = useApp()
   const [filter, setFilter] = useState('All')
   const [selectedFile, setSelectedFile] = useState(null)
   const [fullSource, setFullSource] = useState(null)
   const [buildingPackage, setBuildingPackage] = useState(false)
+  const [refactorPreview, setRefactorPreview] = useState(null)
+  const [approvedType4, setApprovedType4] = useState([])
 
   const pairs = useMemo(() => [...(jobResults?.clone_pairs || [])].sort((a, b) =>
     Number(b.clone_type === 'Type-4') - Number(a.clone_type === 'Type-4') || b.similarity - a.similarity
@@ -268,10 +349,33 @@ export default function Results() {
     a.download = 'clone-results.csv'; a.click()
   }
 
+  const startRefactor = async () => {
+    setBuildingPackage(true)
+    try {
+      setApprovedType4([])
+      setRefactorPreview(await api.refactorPreview(jobResults.id, [], getToken()))
+    } catch (error) {
+      toast('Could not prepare refactor preview', error.message || 'Try again after analysis completes.', 'error')
+    } finally {
+      setBuildingPackage(false)
+    }
+  }
+
+  const refreshRefactorPreview = async () => {
+    setBuildingPackage(true)
+    try {
+      setRefactorPreview(await api.refactorPreview(jobResults.id, approvedType4, getToken()))
+    } catch (error) {
+      toast('Could not refresh refactor preview', error.message || 'Try again.', 'error')
+    } finally {
+      setBuildingPackage(false)
+    }
+  }
+
   const downloadImprovedCode = async () => {
     setBuildingPackage(true)
     try {
-      const { blob, filename, changes } = await api.refactorPackage(jobResults.id, getToken())
+      const { blob, filename, changes } = await api.refactorPackage(jobResults.id, approvedType4, getToken())
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url; link.download = filename; link.click()
@@ -283,6 +387,7 @@ export default function Results() {
           : 'No clones were removed automatically. Review the refactor report included in the package.',
         changes ? 'success' : 'info'
       )
+      setRefactorPreview(null)
     } catch (error) {
       toast('Could not build improved code package', error.message || 'Try again after analysis completes.', 'error')
     } finally {
@@ -461,8 +566,8 @@ export default function Results() {
         <div className="flex gap-2">
           <button onClick={exportJSON} className="btn btn-ghost btn-sm">Export JSON</button>
           <button onClick={exportCSV} className="btn btn-ghost btn-sm">Export CSV</button>
-          <button onClick={downloadImprovedCode} disabled={buildingPackage} className="btn btn-ghost btn-sm">
-            {buildingPackage ? 'Preparing improved code…' : 'Download Improved Code'}
+          <button onClick={startRefactor} disabled={buildingPackage} className="btn btn-ghost btn-sm">
+            {buildingPackage ? 'Preparing refactor…' : 'Refactor Code'}
           </button>
           <button onClick={() => setPage('upload')} className="btn btn-primary btn-sm">New Analysis</button>
         </div>
@@ -489,6 +594,15 @@ export default function Results() {
       )}
       {fullSource && <FullSourceDialog key={`${jobResults.id}:${fullSource.file}`}
         jobId={jobResults.id} token={getToken()} {...fullSource} onClose={() => setFullSource(null)} />}
+      {refactorPreview && <RefactorPreviewDialog
+        preview={refactorPreview}
+        approvedType4={approvedType4}
+        setApprovedType4={setApprovedType4}
+        onRefresh={refreshRefactorPreview}
+        onDownload={downloadImprovedCode}
+        onClose={() => setRefactorPreview(null)}
+        busy={buildingPackage}
+      />}
     </div>
   )
 }

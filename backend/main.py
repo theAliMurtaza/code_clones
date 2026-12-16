@@ -30,7 +30,7 @@ from typing import Optional
 
 from fastapi import (
     FastAPI, Depends, HTTPException, UploadFile, File,
-    Form, status, BackgroundTasks
+    Form, status, BackgroundTasks, Body
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -46,7 +46,7 @@ from auth import (
     create_access_token, get_current_user
 )
 from detector import run_detection, UploadedFile
-from refactor_export import create_refactor_package
+from refactor_export import create_refactor_package, build_refactor_result
 from google_login import router as google_auth_router
 
 logging.basicConfig(
@@ -568,9 +568,51 @@ def get_source_file(
                                     content=source.content)
 
 
+def _owned_completed_job(job_id: uuid.UUID, db: Session, current_user: models.User) -> models.Job:
+    job = (db.query(models.Job)
+           .filter(models.Job.id == job_id, models.Job.user_id == current_user.id)
+           .first())
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.status != models.JobStatus.DONE:
+        raise HTTPException(status_code=409, detail="The analysis must finish before refactoring code")
+    return job
+
+
+def _validated_type4_approvals(job: models.Job, payload: schemas.RefactorRequest | None) -> list[str]:
+    requested = payload.approved_type4_ids if payload else []
+    known = {str(pair.id) for pair in job.clone_pairs if pair.clone_type == "Type-4"}
+    unknown = set(requested) - known
+    if unknown:
+        raise HTTPException(status_code=422, detail="One or more approved Type-4 candidates do not belong to this analysis")
+    return requested
+
+
+@app.post("/api/jobs/{job_id}/refactor-preview", tags=["Refactoring"])
+def preview_refactor(
+    job_id: uuid.UUID,
+    payload: schemas.RefactorRequest | None = Body(default=None),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Return changed source previews; never persist or execute generated code."""
+    job = _owned_completed_job(job_id, db, current_user)
+    approvals = _validated_type4_approvals(job, payload)
+    rewritten, report = build_refactor_result(job.files, job.clone_pairs, approvals)
+    original = {source.filename: source.content for source in job.files}
+    return {
+        "files": [
+            {"filename": filename, "content": content}
+            for filename, content in rewritten.items() if original.get(filename) != content
+        ],
+        "report": report,
+    }
+
+
 @app.post("/api/jobs/{job_id}/refactor-package", tags=["Refactoring"])
 def download_refactor_package(
     job_id: uuid.UUID,
+    payload: schemas.RefactorRequest | None = Body(default=None),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
@@ -579,14 +621,9 @@ def download_refactor_package(
     This endpoint does not execute source code and never changes stored uploads.
     The archive itself explains every automatic change and every skipped pair.
     """
-    job = (db.query(models.Job)
-           .filter(models.Job.id == job_id, models.Job.user_id == current_user.id)
-           .first())
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-    if job.status != models.JobStatus.DONE:
-        raise HTTPException(status_code=409, detail="The analysis must finish before creating an improved-code package")
-    package, report = create_refactor_package(job.files, job.clone_pairs)
+    job = _owned_completed_job(job_id, db, current_user)
+    approvals = _validated_type4_approvals(job, payload)
+    package, report = create_refactor_package(job.files, job.clone_pairs, approvals)
     filename = f"clonescope-improved-{str(job.id)[:8]}.zip"
     return StreamingResponse(
         io.BytesIO(package),

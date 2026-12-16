@@ -324,6 +324,16 @@ class FolderApiTests(unittest.TestCase):
         main.app.dependency_overrides[main.get_current_user] = lambda: models.User(id=uuid.uuid4())
         self.assertEqual(self.client.post(f'/api/jobs/{job_id}/refactor-package').status_code, 404)
 
+    def test_refactor_preview_returns_only_changed_sources(self):
+        code = 'def a():\n    return 1\n\ndef b():\n    return 1\n'
+        submitted = self.client.post('/api/detect', files=[('files', ('single.py', code))])
+        job_id = submitted.json()['job_id']
+        preview = self.client.post(f'/api/jobs/{job_id}/refactor-preview', json={'approved_type4_ids': []})
+        self.assertEqual(preview.status_code, 200, preview.text)
+        body = preview.json()
+        self.assertEqual(body['report']['automatic_change_count'], 1)
+        self.assertEqual(body['files'], [{'filename': 'single.py', 'content': 'def a():\n    return 1\n\ndef b():\n    return a()\n'}])
+
     def test_malformed_token_subject_returns_401_not_server_error(self):
         from auth import create_access_token
         del main.app.dependency_overrides[main.get_current_user]

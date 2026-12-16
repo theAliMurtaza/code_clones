@@ -131,6 +131,12 @@ class SubmitResponse(BaseModel):
     message: str
 
 
+# ── Refactoring ──────────────────────────────────────────────────────
+class RefactorRequest(BaseModel):
+    """Type-4 IDs are applied only after the user explicitly approves them."""
+    approved_type4_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
 # ── Stats (dashboard) ─────────────────────────────────────────────────
 class DashboardStats(BaseModel):
     total_jobs:       int

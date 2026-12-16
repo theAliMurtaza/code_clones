@@ -77,11 +77,18 @@ export const api = {
   jobs:      (token)        => req('/api/jobs',            {}, token),
   job:       (id, token, options = {}) => req(`/api/jobs/${id}`, options, token),
   source: (id, path, token) => req(`/api/jobs/${id}/source?path=${encodeURIComponent(path)}`, {}, token),
-  refactorPackage: async (id, token) => {
+  refactorPreview: (id, approvedType4Ids, token) => req(`/api/jobs/${id}/refactor-preview`, {
+    method: 'POST',
+    activity: 'Preparing your refactor preview…',
+    body: JSON.stringify({ approved_type4_ids: approvedType4Ids }),
+  }, token),
+  refactorPackage: async (id, approvedType4Ids, token) => {
     const finish = beginActivity('Preparing your improved code package…')
     try {
       const response = await fetch(`${BASE}/api/jobs/${id}/refactor-package`, {
-        method: 'POST', headers: { Authorization: `Bearer ${token}` },
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approved_type4_ids: approvedType4Ids }),
       })
       if (!response.ok) {
         const body = await response.json().catch(() => ({ detail: response.statusText }))

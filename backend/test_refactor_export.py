@@ -12,8 +12,8 @@ def source(filename, content, language="python"):
     return SimpleNamespace(filename=filename, content=content, language=language)
 
 
-def pair(file_a, range_a, file_b, range_b, clone_type="Type-1"):
-    return SimpleNamespace(file_a=file_a, file_b=file_b,
+def pair(file_a, range_a, file_b, range_b, clone_type="Type-1", identifier=None):
+    return SimpleNamespace(id=identifier, file_a=file_a, file_b=file_b,
                            lines_a_start=range_a[0], lines_a_end=range_a[1],
                            lines_b_start=range_b[0], lines_b_end=range_b[1],
                            clone_type=clone_type)
@@ -63,15 +63,26 @@ class RefactorExportTests(unittest.TestCase):
         self.assertEqual(report["automatic_change_count"], 0)
         self.assertTrue(report["unchanged_candidates"])
 
-    def test_type3_and_type4_are_review_plans_not_false_rewrites(self):
+    def test_type3_compatible_same_file_function_is_consolidated(self):
         code = "def a(x):\n    return x + 1\n\ndef b(x):\n    return x + 2\n"
-        _, report = create_refactor_package(
+        package, report = create_refactor_package(
             [source("a.py", code)],
-            [pair("a.py", (1, 2), "a.py", (4, 5), "Type-3"),
-             pair("a.py", (1, 2), "a.py", (4, 5), "Type-4")],
+            [pair("a.py", (1, 2), "a.py", (4, 5), "Type-3")],
         )
-        self.assertEqual(report["automatic_change_count"], 0)
-        self.assertEqual({plan["clone_type"] for plan in report["review_plans"]}, {"Type-3", "Type-4"})
+        self.assertEqual(report["automatic_change_count"], 1)
+        self.assertEqual(report["automatic_changes"][0]["clone_type"], "Type-3")
+        self.assertEqual(self.unpack(package)["a.py"], "def a(x):\n    return x + 1\n\ndef b(x):\n    return a(x)\n")
+
+    def test_type4_requires_explicit_approval(self):
+        code = "def a(x):\n    return x + 1\n\ndef b(x):\n    return x + 2\n"
+        candidate = pair("a.py", (1, 2), "a.py", (4, 5), "Type-4", "candidate-4")
+        _, unapproved = create_refactor_package([source("a.py", code)], [candidate])
+        self.assertEqual(unapproved["automatic_change_count"], 0)
+        self.assertEqual(unapproved["type4_approval_candidates"][0]["status"], "needs_approval")
+        package, approved = create_refactor_package([source("a.py", code)], [candidate], ["candidate-4"])
+        self.assertEqual(approved["automatic_change_count"], 1)
+        self.assertEqual(approved["automatic_changes"][0]["clone_type"], "Type-4")
+        self.assertEqual(self.unpack(package)["a.py"], "def a(x):\n    return x + 1\n\ndef b(x):\n    return a(x)\n")
 
     def test_never_allows_archive_path_escape(self):
         with self.assertRaisesRegex(ValueError, "Unsafe"):
