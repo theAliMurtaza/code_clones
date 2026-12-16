@@ -77,6 +77,25 @@ export const api = {
   jobs:      (token)        => req('/api/jobs',            {}, token),
   job:       (id, token, options = {}) => req(`/api/jobs/${id}`, options, token),
   source: (id, path, token) => req(`/api/jobs/${id}/source?path=${encodeURIComponent(path)}`, {}, token),
+  refactorPackage: async (id, token) => {
+    const finish = beginActivity('Preparing your improved code package…')
+    try {
+      const response = await fetch(`${BASE}/api/jobs/${id}/refactor-package`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({ detail: response.statusText }))
+        throw new Error(body.detail || `HTTP ${response.status}`)
+      }
+      return {
+        blob: await response.blob(),
+        filename: response.headers.get('content-disposition')?.match(/filename="?([^";]+)"?/)?.[1] || 'clonescope-improved-code.zip',
+        changes: Number(response.headers.get('x-clonescope-automatic-changes') || 0),
+      }
+    } finally {
+      finish()
+    }
+  },
   deleteJob: (id, token)    => req(`/api/jobs/${id}`, { method: 'DELETE' }, token),
   stats: (token) => req('/api/stats', {}, token),
 }

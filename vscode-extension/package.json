@@ -18,10 +18,13 @@
   "contributes": {
     "commands": [
       { "command": "clonescope.signIn", "title": "CloneScope: Sign In" },
+      { "command": "clonescope.register", "title": "CloneScope: Register Account" },
+      { "command": "clonescope.setApiUrl", "title": "CloneScope: Set API Base URL" },
       { "command": "clonescope.signOut", "title": "CloneScope: Sign Out" },
       { "command": "clonescope.analyzeActiveFile", "title": "CloneScope: Analyze Active File" },
       { "command": "clonescope.analyzeWorkspace", "title": "CloneScope: Analyze Workspace" },
-      { "command": "clonescope.showResults", "title": "CloneScope: Show Latest Results" }
+      { "command": "clonescope.showResults", "title": "CloneScope: Show Latest Results" },
+      { "command": "clonescope.showOutput", "title": "CloneScope: Show Output Report" }
     ],
     "menus": {
       "editor/title": [

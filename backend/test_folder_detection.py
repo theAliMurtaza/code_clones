@@ -5,6 +5,8 @@ os.environ['DATABASE_URL'] = 'sqlite://'
 import tempfile
 import unittest
 import uuid
+import io
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 import numpy as np
@@ -306,6 +308,21 @@ class FolderApiTests(unittest.TestCase):
         self.assertEqual((pair['file_a'], pair['file_b']), ('single.py', 'single.py'))
         self.assertEqual((pair['lines_a'], pair['lines_b']), ([1, 2], [4, 5]))
         self.assertEqual(job['analysis_info']['comparison_scope'], 'within_and_across_files')
+
+    def test_refactor_package_is_owned_and_applies_safe_type2_wrapper(self):
+        code = 'def a():\n    return 1\n\ndef b():\n    return 1\n'
+        submitted = self.client.post('/api/detect', files=[('files', ('single.py', code))])
+        job_id = submitted.json()['job_id']
+        response = self.client.post(f'/api/jobs/{job_id}/refactor-package')
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers['content-type'], 'application/zip')
+        self.assertEqual(response.headers['x-clonescope-automatic-changes'], '1')
+        with zipfile.ZipFile(io.BytesIO(response.content)) as package:
+            self.assertEqual(package.read('single.py').decode(), 'def a():\n    return 1\n\ndef b():\n    return a()\n')
+            report = __import__('json').loads(package.read('CLONESCOPE_REFACTOR_REPORT.json'))
+            self.assertEqual(report['automatic_change_count'], 1)
+        main.app.dependency_overrides[main.get_current_user] = lambda: models.User(id=uuid.uuid4())
+        self.assertEqual(self.client.post(f'/api/jobs/{job_id}/refactor-package').status_code, 404)
 
     def test_malformed_token_subject_returns_401_not_server_error(self):
         from auth import create_access_token

@@ -5,6 +5,7 @@ import CodeViewer from '../components/CodeViewer'
 import FullSourceDialog from '../components/FullSourceDialog'
 import AnalysisSummary from '../components/AnalysisSummary'
 import { CLONE_TYPE_META, BADGE_CLASS } from '../utils/data'
+import { api } from '../utils/api'
 
 const TYPE_FILTERS = ['All', 'Type-1', 'Type-2', 'Type-3', 'Type-4']
 
@@ -168,6 +169,7 @@ export default function Results() {
   const [filter, setFilter] = useState('All')
   const [selectedFile, setSelectedFile] = useState(null)
   const [fullSource, setFullSource] = useState(null)
+  const [buildingPackage, setBuildingPackage] = useState(false)
 
   const pairs = useMemo(() => [...(jobResults?.clone_pairs || [])].sort((a, b) =>
     Number(b.clone_type === 'Type-4') - Number(a.clone_type === 'Type-4') || b.similarity - a.similarity
@@ -264,6 +266,28 @@ export default function Results() {
     const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' })
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob)
     a.download = 'clone-results.csv'; a.click()
+  }
+
+  const downloadImprovedCode = async () => {
+    setBuildingPackage(true)
+    try {
+      const { blob, filename, changes } = await api.refactorPackage(jobResults.id, getToken())
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url; link.download = filename; link.click()
+      URL.revokeObjectURL(url)
+      toast(
+        changes ? 'Improved code package downloaded' : 'Review package downloaded',
+        changes
+          ? `${changes} conservative duplicate definition${changes === 1 ? '' : 's'} removed. Run your tests before using it.`
+          : 'No clones were removed automatically. Review the refactor report included in the package.',
+        changes ? 'success' : 'info'
+      )
+    } catch (error) {
+      toast('Could not build improved code package', error.message || 'Try again after analysis completes.', 'error')
+    } finally {
+      setBuildingPackage(false)
+    }
   }
 
   return (
@@ -437,6 +461,9 @@ export default function Results() {
         <div className="flex gap-2">
           <button onClick={exportJSON} className="btn btn-ghost btn-sm">Export JSON</button>
           <button onClick={exportCSV} className="btn btn-ghost btn-sm">Export CSV</button>
+          <button onClick={downloadImprovedCode} disabled={buildingPackage} className="btn btn-ghost btn-sm">
+            {buildingPackage ? 'Preparing improved code…' : 'Download Improved Code'}
+          </button>
           <button onClick={() => setPage('upload')} className="btn btn-primary btn-sm">New Analysis</button>
         </div>
       </div>

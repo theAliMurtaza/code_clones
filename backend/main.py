@@ -10,6 +10,7 @@ Routes:
   POST   /api/detect               Upload files and start detection
   GET    /api/jobs                 List this user's jobs
   GET    /api/jobs/{job_id}        Full job detail + clone pairs
+  POST   /api/jobs/{job_id}/refactor-package  Download conservative improved-code ZIP
   DELETE /api/jobs/{job_id}        Delete a job (NFR-03-02)
   GET    /api/stats                Dashboard stats
 
@@ -21,6 +22,7 @@ import uuid
 import os
 import json
 import logging
+import io
 from pathlib import Path
 from threading import Lock
 from datetime import datetime, timezone
@@ -31,6 +33,7 @@ from fastapi import (
     Form, status, BackgroundTasks
 )
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
 
@@ -43,6 +46,7 @@ from auth import (
     create_access_token, get_current_user
 )
 from detector import run_detection, UploadedFile
+from refactor_export import create_refactor_package
 from google_login import router as google_auth_router
 
 logging.basicConfig(
@@ -562,6 +566,37 @@ def get_source_file(
         raise HTTPException(status_code=404, detail="Source file not found")
     return schemas.SourceFileDetail(filename=source.filename, language=source.language,
                                     content=source.content)
+
+
+@app.post("/api/jobs/{job_id}/refactor-package", tags=["Refactoring"])
+def download_refactor_package(
+    job_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Return a conservative improved-code ZIP scoped to the owning user.
+
+    This endpoint does not execute source code and never changes stored uploads.
+    The archive itself explains every automatic change and every skipped pair.
+    """
+    job = (db.query(models.Job)
+           .filter(models.Job.id == job_id, models.Job.user_id == current_user.id)
+           .first())
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.status != models.JobStatus.DONE:
+        raise HTTPException(status_code=409, detail="The analysis must finish before creating an improved-code package")
+    package, report = create_refactor_package(job.files, job.clone_pairs)
+    filename = f"clonescope-improved-{str(job.id)[:8]}.zip"
+    return StreamingResponse(
+        io.BytesIO(package),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-CloneScope-Automatic-Changes": str(report["automatic_change_count"]),
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.delete("/api/jobs/{job_id}",
