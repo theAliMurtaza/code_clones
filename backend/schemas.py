@@ -100,6 +100,37 @@ class FolderDetectRequest(BaseModel):
     threshold:   float = 0.75
 
 
+class GitRepoRequest(BaseModel):
+    repo_url: str = Field(min_length=1, max_length=1000)
+    branch:   Optional[str] = Field(default=None, max_length=200)
+    subpath:  Optional[str] = Field(default=None, max_length=500)
+
+
+class GitDetectRequest(GitRepoRequest):
+    threshold:     float = 0.75
+    include_paths: Optional[list[str]] = None
+
+
+class GitExtractedFileItem(BaseModel):
+    path:       str
+    name:       str
+    dir:        str
+    ext:        str
+    language:   str
+    size_bytes: int
+
+
+class GitExtractResponse(BaseModel):
+    repo_name:     str
+    provider:      str
+    branch:        Optional[str] = None
+    subpath:       str = ""
+    file_count:    int
+    skipped_count: int
+    truncated:     bool = False
+    files:         list[GitExtractedFileItem]
+
+
 class JobListItem(BaseModel):
     id:              UUID
     status:          str

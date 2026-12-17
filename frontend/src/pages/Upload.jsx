@@ -8,13 +8,21 @@ import {
   CheckCircle2,
   FileCode2,
   FolderOpen,
+  FolderSearch,
+  GitBranch,
   Info,
+  Link2,
   Search,
   SlidersHorizontal,
   Trash2,
   UploadCloud,
   X,
 } from 'lucide-react'
+
+function formatBytes(bytes) {
+  if (bytes == null) return ''
+  return bytes > 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`
+}
 
 // Recursively traverse directory entries from drag-and-drop
 async function getFilesFromDataTransfer(items) {
@@ -75,11 +83,19 @@ export default function Upload() {
     isAuthed, openAuthModal,
   } = useApp()
 
-  const [inputTab, setInputTab] = useState('upload') // 'upload' | 'local'
+  const [inputTab, setInputTab] = useState('upload') // 'upload' | 'git' | 'local'
   const [localFolderPath, setLocalFolderPath] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [extractStats, setExtractStats] = useState(null)
+
+  // Public Git Repository state
+  const [gitUrl, setGitUrl] = useState('')
+  const [gitBranch, setGitBranch] = useState('')
+  const [gitSubpath, setGitSubpath] = useState('')
+  const [isExtractingGit, setIsExtractingGit] = useState(false)
+  const [gitExtractResult, setGitExtractResult] = useState(null) // { repo_name, provider, branch, subpath, skipped_count, truncated, files: [...] }
+  const [gitSelectedFiles, setGitSelectedFiles] = useState([])
 
   const fileInputRef = useRef(null)
   const folderInputRef = useRef(null)
@@ -117,7 +133,7 @@ export default function Upload() {
           name,
           path: p,
           dir,
-          size: f.size > 1024 ? `${(f.size / 1024).toFixed(1)} KB` : `${f.size} B`,
+          size: formatBytes(f.size),
           ext: ext.toUpperCase(),
           valid: true,
           raw: f,
@@ -246,6 +262,101 @@ export default function Upload() {
     executeDetection()
   }
 
+  const resetGitPreview = () => {
+    setGitExtractResult(null)
+    setGitSelectedFiles([])
+  }
+
+  const handleGitUrlChange = (value) => {
+    setGitUrl(value)
+    if (gitExtractResult) resetGitPreview()
+  }
+
+  const extractGitFiles = async (authToken) => {
+    const trimmedUrl = gitUrl.trim()
+    if (!trimmedUrl) {
+      toast('Repository URL required', 'Paste a public GitHub, GitLab, Bitbucket, or HTTPS Git URL.', 'warn')
+      return
+    }
+    const token = authToken || getToken()
+    if (!token) {
+      toast('Sign in required', 'Sign in to extract files from a public Git repository.', 'info')
+      openAuthModal('login', () => extractGitFiles())
+      return
+    }
+
+    setIsExtractingGit(true)
+    try {
+      const res = await api.extractGitRepo(
+        {
+          repoUrl: trimmedUrl,
+          branch: gitBranch.trim(),
+          subpath: gitSubpath.trim(),
+        },
+        token
+      )
+      setGitExtractResult(res)
+      setGitSelectedFiles(res.files || [])
+      toast(
+        `Extracted ${res.file_count} coding file${res.file_count === 1 ? '' : 's'}`,
+        `From ${res.repo_name}${res.skipped_count ? ` (${res.skipped_count} non-source skipped)` : ''}.`,
+        'success'
+      )
+    } catch (err) {
+      toast('Repository extraction failed', err.message || 'Check that the repository URL is public and valid.', 'error')
+    } finally {
+      setIsExtractingGit(false)
+    }
+  }
+
+  const runGitRepoAnalysis = async (authToken) => {
+    const trimmedUrl = gitUrl.trim()
+    if (!trimmedUrl) {
+      toast('Repository URL required', 'Enter a public Git repository URL first.', 'warn')
+      return
+    }
+    if (gitExtractResult && gitSelectedFiles.length === 0) {
+      toast('No files selected', 'Extract again or keep at least one coding file selected.', 'warn')
+      return
+    }
+    const token = authToken || getToken()
+    if (!token) {
+      toast('Sign in required', 'Sign in to run clone detection on a public Git repository.', 'info')
+      openAuthModal('login', () => runGitRepoAnalysis())
+      return
+    }
+
+    setIsSubmitting(true)
+    try {
+      const includePaths =
+        gitExtractResult && gitSelectedFiles.length < gitExtractResult.files.length
+          ? gitSelectedFiles.map(f => f.path)
+          : null
+
+      const res = await api.detectGitRepo(
+        {
+          repoUrl: trimmedUrl,
+          branch: gitBranch.trim(),
+          subpath: gitSubpath.trim(),
+          threshold,
+          includePaths,
+        },
+        token
+      )
+      setCurrentJobId(res.job_id)
+      setJobProgress(null)
+      setPage('detection')
+    } catch (err) {
+      toast('Repository analysis failed', err.message, 'error')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const removeGitFile = (path) => {
+    setGitSelectedFiles(prev => prev.filter(f => f.path !== path))
+  }
+
   const runLocalFolderAnalysis = async () => {
     const trimmed = localFolderPath.trim()
     if (!trimmed) {
@@ -273,6 +384,7 @@ export default function Upload() {
   }
 
   const validCount = uploadedFiles.filter(f => f.valid).length
+  const canRunGit = Boolean(gitUrl.trim()) && (!gitExtractResult || gitSelectedFiles.length > 0)
 
   return (
     <div className="animate-fadeUp max-w-7xl mx-auto space-y-6">
@@ -280,41 +392,42 @@ export default function Upload() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-t1">Upload Code</h1>
           <p className="mt-1 text-sm text-t2">
-            Add source files or a project folder to check for exact, structural, and semantic duplicates.
+            Add files, drop a project folder, or extract coding files directly from a public Git repository.
           </p>
         </div>
 
         {/* Mode switcher */}
-        <div className="inline-flex p-1 bg-s2 border border-b1 rounded-xl gap-1">
-          <button
-            type="button"
-            onClick={() => setInputTab('upload')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-              inputTab === 'upload'
-                ? 'bg-surface text-t1 shadow-sm border border-b1/80'
-                : 'text-t2 hover:text-t1'
-            }`}
-          >
-            Files &amp; Folders
-          </button>
-          <button
-            type="button"
-            onClick={() => setInputTab('local')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-              inputTab === 'local'
-                ? 'bg-surface text-t1 shadow-sm border border-b1/80'
-                : 'text-t2 hover:text-t1'
-            }`}
-          >
-            Local Directory
-          </button>
+        <div className="inline-flex max-w-full overflow-x-auto p-1 bg-s2 border border-b1 rounded-xl gap-1">
+          {[
+            { id: 'upload', label: 'Files & Folders', icon: UploadCloud },
+            { id: 'git',    label: 'Git Repository',  icon: GitBranch },
+            { id: 'local',  label: 'Local Directory', icon: FolderOpen },
+          ].map(tab => {
+            const Icon = tab.icon
+            const active = inputTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setInputTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  active
+                    ? 'bg-surface text-t1 shadow-sm border border-b1/80'
+                    : 'text-t2 hover:text-t1'
+                }`}
+              >
+                <Icon size={13} className={active ? 'text-accent' : 'text-t3'} aria-hidden="true" />
+                {tab.label}
+              </button>
+            )
+          })}
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left column */}
         <div className="lg:col-span-7 space-y-4">
-          {inputTab === 'upload' ? (
+          {inputTab === 'upload' && (
             <>
               <div
                 onDrop={onDrop}
@@ -416,7 +529,188 @@ export default function Upload() {
                 </div>
               )}
             </>
-          ) : (
+          )}
+
+          {inputTab === 'git' && (
+            <>
+              <div className="card p-6 space-y-5">
+                <div>
+                  <label htmlFor="git-repo-url" className="lbl">Public Git Repository URL</label>
+                  <p className="text-xs text-t2 mb-3">
+                    Paste a public GitHub, GitLab, Bitbucket, or HTTPS Git URL. Branch and subfolder links (like <span className="font-mono text-t1">/tree/main/src</span>) are detected automatically.
+                  </p>
+
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-t3">
+                      <Link2 size={16} aria-hidden="true" />
+                    </div>
+                    <input
+                      id="git-repo-url"
+                      type="url"
+                      value={gitUrl}
+                      onChange={e => handleGitUrlChange(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') extractGitFiles() }}
+                      placeholder="https://github.com/owner/repository"
+                      className="inp pl-10 pr-16 font-mono text-xs"
+                    />
+                    {gitUrl && (
+                      <button
+                        type="button"
+                        onClick={() => handleGitUrlChange('')}
+                        className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-xs font-medium text-t3 hover:text-rose cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Optional branch & subfolder overrides */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label htmlFor="git-branch-input" className="lbl">Branch or tag <span className="text-t3 font-normal">(optional)</span></label>
+                    <input
+                      id="git-branch-input"
+                      type="text"
+                      value={gitBranch}
+                      onChange={e => { setGitBranch(e.target.value); if (gitExtractResult) resetGitPreview() }}
+                      placeholder="Default branch (e.g. main)"
+                      className="inp font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="git-subpath-input" className="lbl">Subfolder <span className="text-t3 font-normal">(optional)</span></label>
+                    <input
+                      id="git-subpath-input"
+                      type="text"
+                      value={gitSubpath}
+                      onChange={e => { setGitSubpath(e.target.value); if (gitExtractResult) resetGitPreview() }}
+                      placeholder="e.g. src/core"
+                      className="inp font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-t3">Extracts:</span>
+                    {SUPPORTED_EXTS.map(e => (
+                      <span key={e} className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-bg border border-b1 text-t2">
+                        {e}
+                      </span>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => extractGitFiles()}
+                    disabled={!gitUrl.trim() || isExtractingGit || isSubmitting}
+                    aria-busy={isExtractingGit || undefined}
+                    className="btn btn-ghost btn-sm"
+                  >
+                    {isExtractingGit
+                      ? <Spinner size={14} strokeWidth={3.2} />
+                      : <FolderSearch size={15} aria-hidden="true" />
+                    }
+                    {isExtractingGit ? 'Extracting Files…' : 'Extract Coding Files'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Extracted Git repo summary & files list */}
+              {gitExtractResult && (
+                <>
+                  <div className="p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-xl flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <CheckCircle2 size={16} className="text-accent flex-shrink-0" aria-hidden="true" />
+                      <span className="text-t1 truncate">
+                        Extracted <strong>{gitSelectedFiles.length}</strong> coding file{gitSelectedFiles.length === 1 ? '' : 's'} from{' '}
+                        <span className="font-mono font-semibold text-emerald">{gitExtractResult.repo_name}</span>
+                        {gitExtractResult.branch && (
+                          <span className="font-mono text-t2 ml-1.5">({gitExtractResult.branch})</span>
+                        )}
+                        {gitExtractResult.skipped_count > 0 && (
+                          <span className="text-t2 ml-1">
+                            · {gitExtractResult.skipped_count} non-source skipped
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={resetGitPreview}
+                      className="action-icon-btn !h-7 !w-7 flex-shrink-0"
+                      aria-label="Clear extracted repository files"
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  {gitExtractResult.truncated && (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+                      This repository contains more than {gitExtractResult.file_count} source files. Only the first {gitExtractResult.file_count} were loaded — specify a subfolder above to target a specific directory.
+                    </div>
+                  )}
+
+                  {gitSelectedFiles.length > 0 && (
+                    <div className="card overflow-hidden">
+                      <div className="card-header">
+                        <div className="flex items-center gap-2">
+                          <h2 className="card-title">Extracted Repository Files</h2>
+                          <span className="text-xs font-medium text-t3 bg-s2 px-2 py-0.5 rounded-full border border-b1 tabular-nums">
+                            {gitSelectedFiles.length}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={resetGitPreview}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-t3 hover:text-rose transition-colors cursor-pointer"
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                          Clear
+                        </button>
+                      </div>
+
+                      <div className="p-2 max-h-72 overflow-y-auto divide-y divide-b1/60">
+                        {gitSelectedFiles.map(f => (
+                          <div
+                            key={f.path}
+                            className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-bg transition-colors"
+                          >
+                            <div className="w-8 h-8 rounded-lg bg-bg flex items-center justify-center text-[10px] font-semibold font-mono text-emerald flex-shrink-0 border border-b1">
+                              {f.ext}
+                            </div>
+
+                            <div className="flex-1 min-w-0">
+                              <div className="text-xs font-mono text-t1 truncate" title={f.path}>
+                                {f.dir && <span className="text-t3">{f.dir}</span>}
+                                <span className="font-semibold">{f.name}</span>
+                              </div>
+                              <div className="text-[11px] text-t3 mt-0.5 tabular-nums">
+                                {formatBytes(f.size_bytes)}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => removeGitFile(f.path)}
+                              title="Exclude file from analysis"
+                              aria-label={`Remove ${f.name}`}
+                              className="action-icon-danger !h-7 !w-7 !border-transparent !shadow-none"
+                            >
+                              <Trash2 size={14} strokeWidth={1.85} aria-hidden="true" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {inputTab === 'local' && (
             <div className="card p-6 space-y-5">
               <div>
                 <label htmlFor="local-dir-input" className="lbl">Directory path on server</label>
@@ -485,7 +779,7 @@ export default function Upload() {
             </div>
           )}
 
-          {/* Selected files list */}
+          {/* Selected local uploaded files list */}
           {inputTab === 'upload' && uploadedFiles.length > 0 && (
             <div className="card overflow-hidden">
               <div className="card-header">
@@ -574,7 +868,7 @@ export default function Upload() {
             <div className="p-4 bg-bg rounded-xl border border-b1 space-y-2.5 text-xs text-t2">
               <div className="flex items-center gap-2.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-accent flex-shrink-0" />
-                <span>Extracts supported code files from nested folders</span>
+                <span>Extracts supported code files from folders or public Git repos</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600 flex-shrink-0" />
@@ -612,15 +906,47 @@ export default function Upload() {
                 )}
               </button>
             )}
+
+            {inputTab === 'git' && (
+              <button
+                type="button"
+                onClick={() => runGitRepoAnalysis()}
+                disabled={!canRunGit || isSubmitting || isExtractingGit}
+                aria-busy={isSubmitting || undefined}
+                className="btn btn-primary w-full justify-center btn-lg"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Spinner size={16} strokeWidth={3.2} className="text-white" />
+                    Fetching &amp; Starting Analysis…
+                  </>
+                ) : (
+                  <>
+                    <Search size={16} aria-hidden="true" />
+                    Run Clone Detection
+                    {gitExtractResult && gitSelectedFiles.length > 0 && (
+                      <span className="text-white/85 font-normal">
+                        ({gitSelectedFiles.length} file{gitSelectedFiles.length === 1 ? '' : 's'})
+                      </span>
+                    )}
+                  </>
+                )}
+              </button>
+            )}
           </div>
 
           <div className="card p-5 space-y-2">
             <div className="text-xs font-semibold text-t1 flex items-center gap-2">
-              <FolderOpen size={15} className="text-accent" aria-hidden="true" />
-              <span>Automatic filtering</span>
+              {inputTab === 'git'
+                ? <GitBranch size={15} className="text-accent" aria-hidden="true" />
+                : <FolderOpen size={15} className="text-accent" aria-hidden="true" />
+              }
+              <span>{inputTab === 'git' ? 'Public repository support' : 'Automatic filtering'}</span>
             </div>
             <p className="text-xs text-t2 leading-relaxed">
-              Images, documentation, dependencies, and git metadata are automatically skipped when you drop a full repository folder.
+              {inputTab === 'git'
+                ? 'Works with public GitHub, GitLab, Bitbucket, and standard HTTPS Git repositories. Non-coding files, git metadata, and dependency folders are skipped automatically.'
+                : 'Images, documentation, dependencies, and git metadata are automatically skipped when you drop a full repository folder.'}
             </p>
           </div>
         </div>

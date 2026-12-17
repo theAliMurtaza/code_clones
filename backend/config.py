@@ -70,8 +70,10 @@ class Settings(BaseSettings):
     TYPE4_CORROBORATED_EMBEDDING_SIM: float = 0.70
 
     # ── File handling ─────────────────────────────────────────────────
-    MAX_FILE_SIZE_MB:    int = 10
+    MAX_FILE_SIZE_MB:      int = 10
     MAX_FRAGMENTS_PER_JOB: int = 200
+    MAX_REPO_ARCHIVE_MB:   int = 50
+    MAX_REPO_FILES:        int = 300
     # C and headers cover Linux-kernel style source automatically. There is no
     # separate user-facing mode: supported files enter the regular pipeline.
     SUPPORTED_EXTS:      str = ".py,.java,.c,.h"

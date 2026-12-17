@@ -80,6 +80,30 @@ export const api = {
       activity: 'Scanning folder and starting analysis…',
       body: JSON.stringify({ folder_path: folderPath, threshold: Number(threshold) }),
     }, token),
+  extractGitRepo: ({ repoUrl, branch, subpath }, token) =>
+    req('/api/git/extract', {
+      method: 'POST',
+      timeout: 90000,
+      activity: 'Extracting coding files from repository…',
+      body: JSON.stringify({
+        repo_url: repoUrl,
+        branch: branch || null,
+        subpath: subpath || null,
+      }),
+    }, token),
+  detectGitRepo: ({ repoUrl, branch, subpath, threshold, includePaths }, token) =>
+    req('/api/detect/git', {
+      method: 'POST',
+      timeout: 90000,
+      activity: 'Fetching repository and starting analysis…',
+      body: JSON.stringify({
+        repo_url: repoUrl,
+        branch: branch || null,
+        subpath: subpath || null,
+        threshold: Number(threshold),
+        include_paths: includePaths && includePaths.length > 0 ? includePaths : null,
+      }),
+    }, token),
   jobs:      (token)        => req('/api/jobs',            { silent: true }, token),
   job:       (id, token, options = {}) => req(`/api/jobs/${id}`, options, token),
   source:    (id, path, token) => req(`/api/jobs/${id}/source?path=${encodeURIComponent(path)}`, { silent: true }, token),

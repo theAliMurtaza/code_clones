@@ -46,6 +46,7 @@ from auth import (
     create_access_token, get_current_user
 )
 from detector import run_detection, UploadedFile
+from git_repo import extract_public_git_repo, GitRepoError
 from refactor_export import create_refactor_package, build_refactor_result
 from google_login import router as google_auth_router
 
@@ -381,6 +382,111 @@ def detect_folder(
         job_id  = job.id,
         status  = "queued",
         message = f"Extracted {len(extracted)} coding file(s) from folder. Poll /api/jobs/{job.id} for results.",
+    )
+
+
+@app.post("/api/git/extract",
+          response_model=schemas.GitExtractResponse,
+          tags=["Detection"])
+def extract_git_repo_files(
+    payload: schemas.GitRepoRequest,
+    current_user: models.User = Depends(get_current_user),
+):
+    """Extract and list supported coding files from a public Git repository URL."""
+    try:
+        result = extract_public_git_repo(
+            repo_url=payload.repo_url,
+            supported_extensions=settings.supported_extensions,
+            branch=payload.branch,
+            subpath=payload.subpath,
+            max_archive_mb=settings.MAX_REPO_ARCHIVE_MB,
+            max_file_mb=settings.MAX_FILE_SIZE_MB,
+            max_files=settings.MAX_REPO_FILES,
+        )
+    except GitRepoError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+    file_items: list[schemas.GitExtractedFileItem] = []
+    for f in result.files:
+        parts = f.path.split("/")
+        name = parts[-1]
+        directory = "/".join(parts[:-1]) + "/" if len(parts) > 1 else ""
+        ext = name.rsplit(".", 1)[-1].upper() if "." in name else ""
+        file_items.append(
+            schemas.GitExtractedFileItem(
+                path=f.path,
+                name=name,
+                dir=directory,
+                ext=ext,
+                language=f.language,
+                size_bytes=f.size_bytes,
+            )
+        )
+
+    return schemas.GitExtractResponse(
+        repo_name=result.repo_name,
+        provider=result.provider,
+        branch=result.branch,
+        subpath=result.subpath,
+        file_count=len(file_items),
+        skipped_count=result.skipped_count,
+        truncated=result.truncated,
+        files=file_items,
+    )
+
+
+@app.post("/api/detect/git",
+          response_model=schemas.SubmitResponse,
+          status_code=status.HTTP_202_ACCEPTED,
+          tags=["Detection"])
+def detect_git_repo(
+    background_tasks: BackgroundTasks,
+    payload: schemas.GitDetectRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Extract supported coding files from a public Git repository URL and start detection."""
+    try:
+        result = extract_public_git_repo(
+            repo_url=payload.repo_url,
+            supported_extensions=settings.supported_extensions,
+            branch=payload.branch,
+            subpath=payload.subpath,
+            include_paths=payload.include_paths,
+            max_archive_mb=settings.MAX_REPO_ARCHIVE_MB,
+            max_file_mb=settings.MAX_FILE_SIZE_MB,
+            max_files=settings.MAX_REPO_FILES,
+        )
+    except GitRepoError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+    job = models.Job(
+        id        = uuid.uuid4(),
+        user_id   = current_user.id,
+        status    = models.JobStatus.QUEUED,
+        threshold = max(0.3, min(0.99, payload.threshold)),
+    )
+    db.add(job)
+
+    uploaded: list[UploadedFile] = []
+    for f in result.files:
+        db.add(models.SourceFile(
+            id       = uuid.uuid4(),
+            job_id   = job.id,
+            filename = f.path,
+            language = f.language,
+            content  = f.content,
+            size_kb  = round(f.size_bytes / 1024, 2),
+        ))
+        uploaded.append(UploadedFile(filename=f.path, content=f.content))
+
+    db.commit()
+    background_tasks.add_task(_run_job_inline, str(job.id), uploaded, job.threshold)
+
+    return schemas.SubmitResponse(
+        job_id  = job.id,
+        status  = "queued",
+        message = f"Extracted {len(uploaded)} coding file(s) from {result.repo_name}. Poll /api/jobs/{job.id} for results.",
     )
 
 
