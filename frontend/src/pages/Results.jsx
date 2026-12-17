@@ -178,15 +178,15 @@ function RefactorPreviewDialog({ preview, approvedType4, setApprovedType4, onRef
   }
 
   return (
-    <div className="fixed inset-0 z-[140] flex items-center justify-center bg-[#05080dcc] p-3 backdrop-blur-sm sm:p-6" role="dialog" aria-modal="true" aria-labelledby="refactor-preview-title">
-      <div className="flex h-[min(860px,calc(100dvh-1.5rem))] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[#34445c] bg-[#121923] shadow-[0_32px_100px_rgba(0,0,0,.72)] sm:h-[min(860px,calc(100dvh-3rem))]">
-        <div className="flex items-start justify-between gap-4 border-b border-b1 bg-[#161f2b] px-5 py-4 sm:px-6">
+    <div className="fixed inset-0 z-[140] flex items-center justify-center bg-[#142033]/55 p-3 backdrop-blur-sm sm:p-6" role="dialog" aria-modal="true" aria-labelledby="refactor-preview-title">
+      <div className="flex h-[min(860px,calc(100dvh-1.5rem))] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-b1 bg-surface shadow-[0_32px_100px_rgba(20,32,51,.28)] sm:h-[min(860px,calc(100dvh-3rem))]">
+        <div className="flex items-start justify-between gap-4 border-b border-b1 bg-[#fbfbf8] px-5 py-4 sm:px-6">
           <div className="flex min-w-0 gap-3">
             <div className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-accent/30 bg-accent/10 text-accent"><WandSparkles size={18} aria-hidden="true" /></div>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[.16em] text-accent">Refactoring workspace</p>
               <h2 id="refactor-preview-title" className="mt-0.5 text-lg font-semibold text-t1">Review improved code</h2>
-              <p className="mt-1 text-xs text-t2">Automatic changes are shown below. Type‑4 changes remain opt-in.</p>
+              <p className="mt-1 text-xs text-t2">Automatic changes are shown below. Type‑4 decisions remain entirely under your control.</p>
             </div>
           </div>
           <button onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-b1 text-t3 transition-colors hover:border-b2 hover:bg-s2 hover:text-t1" aria-label="Close refactor preview"><X size={17} aria-hidden="true" /></button>
@@ -211,7 +211,7 @@ function RefactorPreviewDialog({ preview, approvedType4, setApprovedType4, onRef
                 <pre className="min-h-[320px] max-h-[calc(100dvh-330px)] overflow-auto p-4 font-mono text-xs leading-6 text-slate-200 whitespace-pre-wrap sm:p-5">{selected.content}</pre>
               </div>
             ) : (
-              <div className="grid min-h-[340px] place-items-center rounded-xl border border-dashed border-b1 bg-[#101721] p-8 text-center">
+              <div className="grid min-h-[340px] place-items-center rounded-xl border border-dashed border-b1 bg-s2 p-8 text-center">
                 <div>
                   <div className="mx-auto grid h-11 w-11 place-items-center rounded-xl bg-s2 text-t3"><FileCode2 size={20} aria-hidden="true" /></div>
                   <h4 className="mt-4 text-sm font-semibold text-t1">No safe rewrite is ready</h4>
@@ -221,7 +221,7 @@ function RefactorPreviewDialog({ preview, approvedType4, setApprovedType4, onRef
             )}
           </main>
 
-          <aside className="min-h-0 overflow-y-auto border-t border-b1 bg-[#101721] p-5 lg:border-t-0 lg:border-l sm:p-6">
+          <aside className="min-h-0 overflow-y-auto border-t border-b1 bg-[#fbfbf8] p-5 lg:border-t-0 lg:border-l sm:p-6">
             <h3 className="text-sm font-semibold text-t1">Refactoring plan</h3>
             <p className="mt-1 text-xs leading-5 text-t3">Review the summary, then approve any semantic candidates you want included.</p>
 
@@ -246,33 +246,33 @@ function RefactorPreviewDialog({ preview, approvedType4, setApprovedType4, onRef
                   <h4 className="text-xs font-semibold text-t1">Type‑4 approvals</h4>
                   <span className="badge-type4">{approvedType4.length} selected</span>
                 </div>
-                <p className="mt-2 text-[11px] leading-5 text-t3">Approving a candidate replaces a compatible later function with a wrapper calling the earlier function. Test the generated code before use.</p>
+                <p className="mt-2 text-[11px] leading-5 text-t3">Select the exact candidates you approve. Same-file Python candidates can be proposed automatically; cross-file candidates are recorded for review instead of being changed unsafely.</p>
                 <div className="mt-3 space-y-2">
                   {candidates.map(candidate => {
                     const isApproved = approvedType4.includes(candidate.id)
                     const source = `${candidate.files?.[0] || 'Unknown file'} · L${candidate.lines?.[0]?.[0] || '?'}–${candidate.lines?.[0]?.[1] || '?'}`
                     const target = `${candidate.files?.[1] || 'Unknown file'} · L${candidate.lines?.[1]?.[0] || '?'}–${candidate.lines?.[1]?.[1] || '?'}`
                     return (
-                      <label key={candidate.id} className={'block rounded-lg border p-3 transition-colors ' + (candidate.eligible ? (isApproved ? 'cursor-pointer border-violet/60 bg-violet/10' : 'cursor-pointer border-b1 bg-surface hover:border-violet/45') : 'cursor-not-allowed border-b1/50 bg-surface/40 opacity-55')}>
+                      <label key={candidate.id} className={'block cursor-pointer rounded-lg border p-3 transition-colors ' + (isApproved ? 'border-violet/60 bg-violet/10' : 'border-b1 bg-surface hover:border-violet/45')}>
                         <span className="flex items-start gap-3">
-                          <input className="mt-0.5 h-4 w-4 accent-violet" type="checkbox" disabled={!candidate.eligible || busy} checked={isApproved} onChange={() => toggleApproval(candidate.id)} />
+                          <input className="mt-0.5 h-4 w-4 accent-violet" type="checkbox" disabled={busy} checked={isApproved} onChange={() => toggleApproval(candidate.id)} />
                           <span className="min-w-0">
                             <span className="block truncate font-mono text-[11px] text-t2">{source}</span>
                             <span className="mt-1 block truncate font-mono text-[11px] text-t3">→ {target}</span>
-                            <span className={'mt-2 block text-[10px] ' + (candidate.eligible ? 'text-violet' : 'text-t3')}>{candidate.eligible ? 'Ready after your approval' : candidate.note}</span>
+                            <span className={'mt-2 block text-[10px] ' + (candidate.eligible ? 'text-violet' : 'text-t3')}>{candidate.eligible ? 'Automatic proposal available after approval' : 'Approval recorded for review — cross-file code is not rewritten automatically.'}</span>
                           </span>
                         </span>
                       </label>
                     )
                   })}
                 </div>
-                <button onClick={onRefresh} disabled={busy || approvedType4.length === 0} className="btn btn-violet btn-sm mt-3 w-full justify-center">{busy ? 'Updating preview…' : 'Update preview with approvals'}</button>
+                <button onClick={onRefresh} disabled={busy || approvedType4.length === 0} className="btn btn-violet btn-sm mt-3 w-full justify-center">{busy ? 'Updating decisions…' : 'Apply selected decisions'}</button>
               </section>
             )}
           </aside>
         </div>
 
-        <div className="flex flex-col-reverse gap-3 border-t border-b1 bg-[#161f2b] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="flex flex-col-reverse gap-3 border-t border-b1 bg-[#fbfbf8] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <p className="text-[11px] text-t3">Downloads contain a copy of your code; your uploaded files remain unchanged.</p>
           <div className="flex justify-end gap-2">
             <button onClick={onClose} className="btn btn-ghost btn-sm">Cancel</button>

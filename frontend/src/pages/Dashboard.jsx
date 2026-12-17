@@ -3,9 +3,10 @@ import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, Cell } from 'rechar
 import { useApp } from '../context/AppContext'
 import { StatCard, Spinner, Badge, EmptyState } from '../components/UI'
 import { WEEKLY_ACTIVITY, STATUS_BADGE, CLONE_TYPE_META } from '../utils/data'
+import { api } from '../utils/api'
 
 export default function Dashboard() {
-  const { recentJobs, dashStats, loadingDash, refreshDashboard, setPage } = useApp()
+  const { recentJobs, dashStats, loadingDash, refreshDashboard, setPage, getToken, setJobResults, setJobProgress, setCurrentJobId, toast } = useApp()
 
   useEffect(() => { refreshDashboard() }, [])
 
@@ -16,6 +17,18 @@ export default function Dashboard() {
     { type: 'Type-4', n: dashStats.type_distribution?.['Type-4'] ?? 0, color: '#7c3aed' },
   ] : []
   const total = dist.reduce((a, d) => a + d.n, 0)
+
+  const openProject = async (jobId) => {
+    try {
+      const project = await api.job(jobId, getToken())
+      setCurrentJobId(jobId)
+      setJobProgress(project)
+      setJobResults(project)
+      setPage(['queued', 'running'].includes(project.status) ? 'detection' : 'results')
+    } catch (error) {
+      toast('Could not open this analysis', error.message || 'Please try again.', 'error')
+    }
+  }
 
   const STATS = [
     { label: 'Total Analyses',   value: dashStats?.total_jobs   ?? '—', color: '#2563eb', sub: 'completed jobs' },
@@ -84,7 +97,7 @@ export default function Dashboard() {
               <tbody>
                 {recentJobs.slice(0, 8).map(j => (
                   <tr key={j.id} className="border-b border-b1/50 hover:bg-s2/60 transition-colors cursor-pointer"
-                    onClick={() => setPage('account')}>
+                    onClick={() => openProject(j.id)}>
                     <td className="px-5 py-3 font-medium text-t1 max-w-[180px]">
                       <div className="truncate">{j.files?.join(', ') || 'Analysis'}</div>
                     </td>
@@ -96,7 +109,7 @@ export default function Dashboard() {
                       {j.created_at?.slice(0, 10) ?? ''}
                     </td>
                     <td className="px-5 py-3">
-                      <button onClick={e => { e.stopPropagation(); setPage('account') }}
+                      <button onClick={e => { e.stopPropagation(); openProject(j.id) }}
                         className="btn btn-ghost btn-sm">Open</button>
                     </td>
                   </tr>
@@ -137,7 +150,7 @@ export default function Dashboard() {
               <ResponsiveContainer width="100%" height={90}>
                 <BarChart data={WEEKLY_ACTIVITY} barSize={14}>
                   <XAxis dataKey="day" tick={{ fontSize:9, fill:'#94a3b8', fontFamily:'monospace' }} axisLine={false} tickLine={false}/>
-                  <Tooltip contentStyle={{ background:'#0e1525', border:'1px solid #293852', borderRadius:8, fontSize:11, fontFamily:'monospace', color:'#f8fafc' }} cursor={{ fill:'rgba(34,197,94,.06)' }}/>
+                  <Tooltip contentStyle={{ background:'#ffffff', border:'1px solid #e1dfd5', borderRadius:8, fontSize:11, fontFamily:'monospace', color:'#142033' }} cursor={{ fill:'rgba(25,135,84,.06)' }}/>
                   <Bar dataKey="v" radius={[2,2,0,0]}>
                     {WEEKLY_ACTIVITY.map((_,i) => <Cell key={i} fill={i===WEEKLY_ACTIVITY.length-1?'#2563eb':'#e2e8f0'}/>)}
                   </Bar>

@@ -9,21 +9,21 @@ export default {
       },
       colors: {
         /* ── Dark Theme Palette ── */
-        bg:      '#020617',   /* app canvas */
-        surface: '#0e1525',   /* primary surface */
-        s2:      '#151f31',   /* raised surface */
-        s3:      '#1c2940',   /* hover / subtle fill */
-        b1:      '#293852',   /* border default */
-        b2:      '#415473',   /* border hover */
-        accent:  '#22c55e',   /* endpoint-green primary action */
-        emerald: '#34d399',   /* positive state */
+        bg:      '#f6f4ee',   /* warm app canvas */
+        surface: '#ffffff',   /* primary surface */
+        s2:      '#f7f7f4',   /* raised surface */
+        s3:      '#edf0eb',   /* hover / subtle fill */
+        b1:      '#e1dfd5',   /* border default */
+        b2:      '#c7c4b8',   /* border hover */
+        accent:  '#198754',   /* workspace-green primary action */
+        emerald: '#15803d',   /* positive state */
         violet:  '#a78bfa',   /* purple */
         amber:   '#f59e0b',   /* orange/amber */
         rose:    '#f43f5e',   /* red/rose */
         success: '#22c55e',   /* success green */
-        t1:      '#f8fafc',   /* primary text — near white */
-        t2:      '#bac7db',   /* secondary text */
-        t3:      '#91a2bd',   /* muted text */
+        t1:      '#142033',   /* primary text */
+        t2:      '#46556a',   /* secondary text */
+        t3:      '#718096',   /* muted text */
       },
       keyframes: {
         fadeUp:  { from: { opacity: 0, transform: 'translateY(10px)' }, to: { opacity: 1, transform: 'translateY(0)' } },

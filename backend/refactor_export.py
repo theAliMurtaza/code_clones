@@ -4,16 +4,20 @@ Clone detection describes similarity; it does not prove a safe rewrite. This
 module therefore only makes AST-constrained Python changes:
 
 * remove an earlier, superseded Type-1 duplicate definition; and
-* replace a compatible same-file Type-2 function with a small compatibility
-  wrapper that delegates to the earlier canonical implementation.
+* replace compatible same-file Type-2 and Type-3 functions with small
+  compatibility wrappers that delegate to the earlier canonical implementation;
+  and
+* apply the same constrained delegation for a Type-4 candidate only after the
+  user explicitly approves it.
 
-Type-3 and Type-4 remain review plans. Nothing is executed and all other source
-languages are preserved byte-for-byte in the downloadable package.
+Nothing is executed and all unsupported languages or function shapes are
+preserved byte-for-byte in the downloadable package.
 """
 
 from __future__ import annotations
 
 import ast
+import hashlib
 import io
 import json
 import zipfile
@@ -120,8 +124,16 @@ def _plan_for(pair: object) -> dict:
 
 
 def _pair_key(pair: object) -> str:
+    """Return the persisted pair ID, or a deterministic fallback for previews/tests."""
     identifier = getattr(pair, "id", None)
-    return str(identifier) if identifier is not None else str(id(pair))
+    if identifier is not None:
+        return str(identifier)
+    identity = "|".join(str(value) for value in (
+        getattr(pair, "clone_type", ""),
+        getattr(pair, "file_a", ""), getattr(pair, "lines_a_start", ""), getattr(pair, "lines_a_end", ""),
+        getattr(pair, "file_b", ""), getattr(pair, "lines_b_start", ""), getattr(pair, "lines_b_end", ""),
+    ))
+    return "preview-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
 
 
 def conservative_python_refactor(

@@ -56,7 +56,7 @@ export function MetricRing({ value, label, color, size = 80 }) {
     <div className="flex flex-col items-center gap-2">
       <div style={{ width: size, height: size, position: 'relative' }}>
         <svg width={size} height={size} viewBox="0 0 80 80" style={{ transform: 'rotate(-90deg)' }}>
-          <circle cx="40" cy="40" r={r} fill="none" stroke="#2a3448" strokeWidth="7" />
+          <circle cx="40" cy="40" r={r} fill="none" stroke="#e1dfd5" strokeWidth="7" />
           <circle cx="40" cy="40" r={r} fill="none" stroke={color} strokeWidth="7"
             strokeDasharray={c} strokeDashoffset={c - value * c} strokeLinecap="round"
             style={{ transition: 'stroke-dashoffset 1s ease' }} />

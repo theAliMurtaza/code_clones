@@ -84,6 +84,15 @@ class RefactorExportTests(unittest.TestCase):
         self.assertEqual(approved["automatic_changes"][0]["clone_type"], "Type-4")
         self.assertEqual(self.unpack(package)["a.py"], "def a(x):\n    return x + 1\n\ndef b(x):\n    return a(x)\n")
 
+    def test_preview_fallback_type4_id_is_stable_across_rebuilt_pairs(self):
+        code = "def a(x):\n    return x + 1\n\ndef b(x):\n    return x + 2\n"
+        first_pair = pair("a.py", (1, 2), "a.py", (4, 5), "Type-4")
+        _, preview = create_refactor_package([source("a.py", code)], [first_pair])
+        candidate_id = preview["type4_approval_candidates"][0]["id"]
+        rebuilt_pair = pair("a.py", (1, 2), "a.py", (4, 5), "Type-4")
+        _, accepted = create_refactor_package([source("a.py", code)], [rebuilt_pair], [candidate_id])
+        self.assertEqual(accepted["automatic_change_count"], 1)
+
     def test_never_allows_archive_path_escape(self):
         with self.assertRaisesRegex(ValueError, "Unsafe"):
             create_refactor_package([source("../escape.py", "x = 1\n")], [])
