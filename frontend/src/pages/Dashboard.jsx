@@ -25,15 +25,26 @@ export default function Dashboard() {
   ]
 
   return (
-    <div className="animate-fadeUp space-y-5">
+    <div className="animate-fadeUp max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[.12em] text-accent">Overview</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-t1">Code health at a glance</h1>
+          <p className="mt-1 text-sm text-t3">Track clone analysis activity and keep duplication visible.</p>
+        </div>
+        <div className="rounded-lg border border-b1 bg-surface px-3 py-2 text-xs text-t2">
+          <span className="mr-2 inline-block h-2 w-2 rounded-full bg-success" aria-hidden="true" />
+          Workspace active
+        </div>
+      </div>
       {/* Stats */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {STATS.map(s => <StatCard key={s.label} {...s} />)}
       </div>
 
-      <div className="grid grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
         {/* Recent jobs */}
-        <div className="col-span-3 card">
+        <div className="xl:col-span-3 card">
           <div className="card-header">
             <div className="card-title">Recent Analyses</div>
             <div className="flex items-center gap-2">
@@ -61,7 +72,8 @@ export default function Dashboard() {
               action={<button onClick={() => setPage('upload')} className="btn btn-primary btn-sm">Start first analysis</button>}
             />
           ) : (
-            <table className="w-full text-xs">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[620px] text-xs">
               <thead>
                 <tr className="border-b border-b1">
                   {['Files','Pairs','Status','Date',''].map(h => (
@@ -91,11 +103,12 @@ export default function Dashboard() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
 
         {/* Right column */}
-        <div className="col-span-2 space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:col-span-2 xl:block xl:space-y-4">
           <div className="card">
             <div className="card-header"><div className="card-title">Clone Distribution</div></div>
             <div className="card-body space-y-3">
@@ -124,7 +137,7 @@ export default function Dashboard() {
               <ResponsiveContainer width="100%" height={90}>
                 <BarChart data={WEEKLY_ACTIVITY} barSize={14}>
                   <XAxis dataKey="day" tick={{ fontSize:9, fill:'#94a3b8', fontFamily:'monospace' }} axisLine={false} tickLine={false}/>
-                  <Tooltip contentStyle={{ background:'#ffffff', border:'1px solid #e2e8f0', borderRadius:8, fontSize:11, fontFamily:'monospace' }} cursor={{ fill:'rgba(0,0,0,.03)' }}/>
+                  <Tooltip contentStyle={{ background:'#0e1525', border:'1px solid #293852', borderRadius:8, fontSize:11, fontFamily:'monospace', color:'#f8fafc' }} cursor={{ fill:'rgba(34,197,94,.06)' }}/>
                   <Bar dataKey="v" radius={[2,2,0,0]}>
                     {WEEKLY_ACTIVITY.map((_,i) => <Cell key={i} fill={i===WEEKLY_ACTIVITY.length-1?'#2563eb':'#e2e8f0'}/>)}
                   </Bar>
@@ -138,7 +151,7 @@ export default function Dashboard() {
       {/* Clone type guide */}
       <div className="card p-5">
         <div className="card-title mb-4">Clone Type Reference</div>
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {Object.entries(CLONE_TYPE_META).map(([type, meta]) => (
             <div key={type} className="p-4 bg-s2 rounded-xl border border-b1 hover:border-b2 transition-colors">
               <div className="flex items-center gap-2 mb-2">

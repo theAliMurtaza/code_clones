@@ -19,13 +19,13 @@ function Layout() {
   const Page = PAGES[page] || Dashboard
 
   return (
-    <div className="workspace-shell flex min-h-screen bg-bg">
+    <div className="workspace-shell flex min-h-[100dvh] bg-bg">
       <div className="flex w-full min-w-0" style={{ display: authModalOpen ? 'none' : undefined }}>
         <Sidebar />
         <div className="flex-1 flex flex-col min-w-0">
           <BackendStatusBanner />
           <TopBar />
-          <main className="flex-1 p-4 sm:p-6 lg:p-8"><Page key={page} /></main>
+          <main id="main-content" className="app-content flex-1 p-4 sm:p-6 lg:p-8"><Page key={page} /></main>
         </div>
       </div>
       <Toasts />

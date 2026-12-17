@@ -53,7 +53,12 @@ export default function Detection() {
   const skipped = progress?.skipped_stages || []
   const pct = stepIdx < 0 ? 0 : stepIdx / (STEPS.length - 1) * 100
 
-  return <div className="animate-fadeUp max-w-3xl mx-auto mt-8 sm:mt-12">
+  return <div className="animate-fadeUp max-w-4xl mx-auto py-4 sm:py-8">
+    <div className="mb-6 text-center">
+      <p className="text-[11px] font-semibold uppercase tracking-[.12em] text-accent">Analysis workspace</p>
+      <h1 className="mt-1 text-2xl font-semibold tracking-tight text-t1">Processing your code</h1>
+      <p className="mt-1 text-sm text-t3">Follow each stage while the detector prepares your results.</p>
+    </div>
     <section className="card p-5 sm:p-8" aria-label="Analysis progress">
       <div className="flex justify-center mb-6">
         <div className={'w-16 h-16 rounded-2xl flex items-center justify-center border ' +
@@ -96,7 +101,7 @@ export default function Detection() {
         })}
       </ol>
 
-      <div className="grid grid-cols-3 gap-3 mb-6">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-6">
         {[
           ['Fragments', jobProgress?.total_fragments > 0 || isDone ? jobProgress.total_fragments : '—'],
           ['Pairs Found', isDone ? jobProgress.total_pairs : '—'],

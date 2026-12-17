@@ -1,4 +1,5 @@
 import { useApp } from '../context/AppContext'
+import { CheckCircle2, CircleAlert, Info, Plus, X, XCircle } from 'lucide-react'
 
 const TITLES = {
   dashboard: 'Dashboard',
@@ -12,9 +13,9 @@ const TITLES = {
 export function TopBar() {
   const { page, setPage, isAuthed, openAuthModal, backendStatus } = useApp()
   return (
-    <div className="h-[72px] min-h-[72px] bg-surface/95 backdrop-blur border-b border-b1 flex items-center px-4 sm:px-6 lg:px-8 gap-4">
+    <header className="app-topbar h-16 min-h-16 bg-surface/95 backdrop-blur border-b border-b1 flex items-center px-4 sm:px-6 lg:px-8 gap-3 sm:gap-4">
       <div className="flex items-center gap-2 flex-1 min-w-0">
-        <span className="text-[10px] font-mono text-t3 hidden md:block uppercase tracking-[.12em]">Workspace</span>
+        <span className="text-[10px] font-mono text-t3 hidden lg:block uppercase tracking-[.12em]">Workspace</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="2" className="text-t3 flex-shrink-0 hidden md:block">
           <polyline points="9 18 15 12 9 6" />
@@ -46,20 +47,22 @@ export function TopBar() {
       )}
 
       <button onClick={() => setPage('upload')} className="btn btn-primary btn-sm whitespace-nowrap">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-          <line x1="12" y1="5" x2="12" y2="19" />
-          <line x1="5" y1="12" x2="19" y2="12" />
-        </svg>
-        New Analysis
+        <Plus size={14} strokeWidth={2.4} aria-hidden="true" />
+        <span className="hidden sm:inline">New Analysis</span>
+        <span className="sm:hidden">New</span>
       </button>
-    </div>
+    </header>
   )
 }
 
 export function Toasts() {
   const { toasts, removeToast } = useApp()
-  const icon  = { success: '✓', info: 'ℹ', warn: '⚠', error: '✕' }
+  const icons  = {
+    success: CheckCircle2,
+    info: Info,
+    warn: CircleAlert,
+    error: XCircle,
+  }
   const color = {
     success: 'border-success/30 text-success',
     info:    'border-accent/30  text-accent',
@@ -72,12 +75,15 @@ export function Toasts() {
         <div key={t.id}
           role={t.type === 'error' ? 'alert' : 'status'}
           className={`feedback-card ${color[t.type] || color.success}`}>
-          <span className="text-base leading-none mt-0.5 flex-shrink-0">{icon[t.type] || '✓'}</span>
+          {(() => {
+            const Icon = icons[t.type] || CheckCircle2
+            return <Icon size={18} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+          })()}
           <div className="flex-1 min-w-0">
             <div className="text-sm font-semibold text-t1">{t.msg}</div>
             {t.sub && <div className="text-xs text-t2 mt-1 leading-relaxed break-words">{t.sub}</div>}
           </div>
-          <button aria-label="Dismiss notification" onClick={() => removeToast(t.id)} className="text-t3 hover:text-t1 text-lg leading-none flex-shrink-0">×</button>
+          <button aria-label="Dismiss notification" onClick={() => removeToast(t.id)} className="text-t3 hover:text-t1 flex-shrink-0 p-1"><X size={16} aria-hidden="true" /></button>
         </div>
       ))}
     </div>

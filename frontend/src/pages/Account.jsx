@@ -61,12 +61,18 @@ export default function Account() {
   }
 
   return (
-    <div className="animate-fadeUp space-y-5">
-      <div className="section-h">My Projects</div>
+    <div className="animate-fadeUp max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[.12em] text-accent">Workspace</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-t1">My projects</h1>
+          <p className="mt-1 text-sm text-t3">Open a previous analysis or manage its results.</p>
+        </div>
+      </div>
 
-      <div className="grid grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
         {/* Jobs list — spans 2 cols */}
-        <div className="col-span-2 card">
+        <div className="xl:col-span-2 card">
           <div className="card-header">
             <div className="card-title">Analysis History</div>
             <div className="flex gap-2">
@@ -107,7 +113,8 @@ export default function Account() {
               }
             />
           ) : (
-            <table className="w-full text-xs">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[780px] text-xs">
               <thead>
                 <tr className="border-b border-b1">
                   {['Files', 'Clone Pairs', 'Type Breakdown', 'Status', 'Date', 'Actions'].map(h => (
@@ -179,6 +186,7 @@ export default function Account() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
 
@@ -189,8 +197,8 @@ export default function Account() {
 
             {/* Avatar */}
             <div className="flex flex-col items-center mb-6">
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-accent to-violet
-                flex items-center justify-center text-2xl font-bold text-white mb-3 shadow-lg shadow-accent/15">
+              <div className="w-16 h-16 rounded-xl bg-accent/15 border border-accent/30
+                flex items-center justify-center text-2xl font-bold text-accent mb-3">
                 {userName ? userName[0].toUpperCase() : 'U'}
               </div>
               <div className="text-sm font-semibold text-t1">{userName || 'User'}</div>
@@ -234,7 +242,7 @@ export default function Account() {
                 { label: 'Retention',  val: 'Auto-delete 30d' },
               ].map(s => (
                 <div key={s.label} className="flex items-center gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-success flex-shrink-0 animate-pulse2"/>
+                  <div className="w-1.5 h-1.5 rounded-full bg-success flex-shrink-0"/>
                   <span className="text-[10px] font-mono text-t3">{s.label}:</span>
                   <span className="text-[10px] font-mono text-t2">{s.val}</span>
                 </div>

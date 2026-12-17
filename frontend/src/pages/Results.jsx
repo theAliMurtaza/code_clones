@@ -6,6 +6,7 @@ import FullSourceDialog from '../components/FullSourceDialog'
 import AnalysisSummary from '../components/AnalysisSummary'
 import { CLONE_TYPE_META, BADGE_CLASS } from '../utils/data'
 import { api } from '../utils/api'
+import { FileCode2, Folder, WandSparkles, X } from 'lucide-react'
 
 const TYPE_FILTERS = ['All', 'Type-1', 'Type-2', 'Type-3', 'Type-4']
 
@@ -52,7 +53,7 @@ function ClonePairCard({ pair, index, defaultOpen, toast, onViewFull }) {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-t1">
             {/* File A */}
             <span className="inline-flex items-center gap-1 bg-s2/80 px-2 py-0.5 rounded border border-b1/60 max-w-[280px] sm:max-w-none">
-              <span className="text-t3 opacity-70">📁</span>
+              <Folder size={13} className="shrink-0 text-t3 opacity-70" aria-hidden="true" />
               <span className="font-semibold truncate text-t1" title={pair.file_a}>{pair.file_a}</span>
               <span className="text-accent text-[10px] whitespace-nowrap">L{pair.lines_a?.[0]}–{pair.lines_a?.[1]}</span>
             </span>
@@ -61,7 +62,7 @@ function ClonePairCard({ pair, index, defaultOpen, toast, onViewFull }) {
 
             {/* File B */}
             <span className="inline-flex items-center gap-1 bg-s2/80 px-2 py-0.5 rounded border border-b1/60 max-w-[280px] sm:max-w-none">
-              <span className="text-t3 opacity-70">📁</span>
+              <Folder size={13} className="shrink-0 text-t3 opacity-70" aria-hidden="true" />
               <span className="font-semibold truncate text-t1" title={pair.file_b}>{pair.file_b}</span>
               <span className="text-accent text-[10px] whitespace-nowrap">L{pair.lines_b?.[0]}–{pair.lines_b?.[1]}</span>
             </span>
@@ -170,73 +171,113 @@ function RefactorPreviewDialog({ preview, approvedType4, setApprovedType4, onRef
   const report = preview.report || {}
   const selected = files.find(file => file.filename === selectedFile) || files[0]
   const candidates = report.type4_approval_candidates || []
+  const automaticChanges = report.automatic_change_count || 0
+  const needsReview = (report.review_plans || []).length
   const toggleApproval = (id) => {
     setApprovedType4(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-6xl max-h-[92vh] overflow-hidden rounded-2xl border border-b2 bg-s1 shadow-2xl flex flex-col">
-        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-b1">
-          <div>
-            <h2 className="text-base font-bold text-t1">Refactor preview</h2>
-            <p className="text-xs text-t3 mt-1">Type-1 to Type-3 eligible Python clones are consolidated. Type-4 changes require your approval.</p>
+    <div className="fixed inset-0 z-[140] flex items-center justify-center bg-[#05080dcc] p-3 backdrop-blur-sm sm:p-6" role="dialog" aria-modal="true" aria-labelledby="refactor-preview-title">
+      <div className="flex h-[min(860px,calc(100dvh-1.5rem))] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[#34445c] bg-[#121923] shadow-[0_32px_100px_rgba(0,0,0,.72)] sm:h-[min(860px,calc(100dvh-3rem))]">
+        <div className="flex items-start justify-between gap-4 border-b border-b1 bg-[#161f2b] px-5 py-4 sm:px-6">
+          <div className="flex min-w-0 gap-3">
+            <div className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-accent/30 bg-accent/10 text-accent"><WandSparkles size={18} aria-hidden="true" /></div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[.16em] text-accent">Refactoring workspace</p>
+              <h2 id="refactor-preview-title" className="mt-0.5 text-lg font-semibold text-t1">Review improved code</h2>
+              <p className="mt-1 text-xs text-t2">Automatic changes are shown below. Type‑4 changes remain opt-in.</p>
+            </div>
           </div>
-          <button onClick={onClose} className="text-t3 hover:text-t1 text-lg" aria-label="Close refactor preview">×</button>
+          <button onClick={onClose} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-b1 text-t3 transition-colors hover:border-b2 hover:bg-s2 hover:text-t1" aria-label="Close refactor preview"><X size={17} aria-hidden="true" /></button>
         </div>
 
-        <div className="overflow-y-auto p-5 space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="rounded-xl border border-b1 bg-s2 p-3">
-              <div className="text-xl font-bold font-mono text-accent">{report.automatic_change_count || 0}</div>
-              <div className="text-[10px] text-t3 font-mono uppercase">Automatic changes</div>
-            </div>
-            <div className="rounded-xl border border-b1 bg-s2 p-3">
-              <div className="text-xl font-bold font-mono text-amber">{(report.review_plans || []).length}</div>
-              <div className="text-[10px] text-t3 font-mono uppercase">Still needs review</div>
-            </div>
-            <div className="rounded-xl border border-b1 bg-s2 p-3">
-              <div className="text-xl font-bold font-mono text-violet">{candidates.length}</div>
-              <div className="text-[10px] text-t3 font-mono uppercase">Type-4 candidates</div>
-            </div>
-          </div>
-
-          {candidates.length > 0 && (
-            <section className="rounded-xl border border-violet/30 bg-violet/5 p-4">
-              <h3 className="text-sm font-semibold text-t1">Approve Type-4 removals</h3>
-              <p className="text-xs text-t3 mt-1">Approval uses the earlier function as canonical and replaces the later compatible function with a delegating wrapper. Run tests before using the ZIP.</p>
-              <div className="mt-3 space-y-2">
-                {candidates.map(candidate => (
-                  <label key={candidate.id} className={'flex gap-3 rounded-lg border p-3 text-xs ' + (candidate.eligible ? 'border-b1 bg-s2 cursor-pointer' : 'border-b1/50 opacity-60')}>
-                    <input type="checkbox" disabled={!candidate.eligible || busy} checked={approvedType4.includes(candidate.id)} onChange={() => toggleApproval(candidate.id)} />
-                    <span>
-                      <strong className="font-mono text-t2">{candidate.files[0]} L{candidate.lines[0][0]}–{candidate.lines[0][1]}</strong>
-                      <span className="text-t3"> → {candidate.files[1]} L{candidate.lines[1][0]}–{candidate.lines[1][1]}</span>
-                      <span className="block text-[10px] text-t3 mt-1">{candidate.eligible ? 'Eligible for preview after approval.' : candidate.note}</span>
-                    </span>
-                  </label>
-                ))}
+        <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <main className="min-h-0 overflow-y-auto p-5 sm:p-6">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-t1">Improved code preview</h3>
+                <p className="mt-1 text-xs text-t3">Only files with a generated change are listed here.</p>
               </div>
-              <button onClick={onRefresh} disabled={busy} className="btn btn-ghost btn-sm mt-3">{busy ? 'Refreshing…' : 'Apply approvals to preview'}</button>
-            </section>
-          )}
-
-          <section>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <h3 className="text-sm font-semibold text-t1">Improved code preview</h3>
-              {files.length > 1 && <select value={selectedFile} onChange={e => setSelectedFile(e.target.value)} className="bg-s2 border border-b1 rounded-lg px-2 py-1 text-xs font-mono text-t2">{files.map(file => <option key={file.filename} value={file.filename}>{file.filename}</option>)}</select>}
+              {files.length > 1 && <select value={selected?.filename || ''} onChange={e => setSelectedFile(e.target.value)} className="max-w-full rounded-lg border border-b1 bg-s2 px-3 py-2 text-xs font-mono text-t2 outline-none focus:border-accent">{files.map(file => <option key={file.filename} value={file.filename}>{file.filename}</option>)}</select>}
             </div>
             {selected ? (
-              <pre className="max-h-80 overflow-auto rounded-xl border border-b1 bg-[#0d1117] p-4 text-xs leading-5 font-mono text-slate-200 whitespace-pre-wrap">{selected.content}</pre>
+              <div className="overflow-hidden rounded-xl border border-[#29364a] bg-[#0a0f16]">
+                <div className="flex items-center gap-2 border-b border-[#29364a] bg-[#101721] px-4 py-2.5">
+                  <span className="h-2 w-2 rounded-full bg-success" />
+                  <span className="min-w-0 truncate font-mono text-xs text-t2">{selected.filename}</span>
+                  <span className="ml-auto shrink-0 text-[10px] font-medium text-success">REFINED</span>
+                </div>
+                <pre className="min-h-[320px] max-h-[calc(100dvh-330px)] overflow-auto p-4 font-mono text-xs leading-6 text-slate-200 whitespace-pre-wrap sm:p-5">{selected.content}</pre>
+              </div>
             ) : (
-              <div className="rounded-xl border border-b1 bg-s2 p-5 text-xs text-t3">No eligible automatic code rewrite was produced. Review the included report after downloading.</div>
+              <div className="grid min-h-[340px] place-items-center rounded-xl border border-dashed border-b1 bg-[#101721] p-8 text-center">
+                <div>
+                  <div className="mx-auto grid h-11 w-11 place-items-center rounded-xl bg-s2 text-t3"><FileCode2 size={20} aria-hidden="true" /></div>
+                  <h4 className="mt-4 text-sm font-semibold text-t1">No safe rewrite is ready</h4>
+                  <p className="mx-auto mt-2 max-w-sm text-xs leading-5 text-t3">The detected pairs do not meet the current structural safety rules. You can still download the review report.</p>
+                </div>
+              </div>
             )}
-          </section>
+          </main>
+
+          <aside className="min-h-0 overflow-y-auto border-t border-b1 bg-[#101721] p-5 lg:border-t-0 lg:border-l sm:p-6">
+            <h3 className="text-sm font-semibold text-t1">Refactoring plan</h3>
+            <p className="mt-1 text-xs leading-5 text-t3">Review the summary, then approve any semantic candidates you want included.</p>
+
+            <div className="mt-5 grid grid-cols-3 gap-2">
+              <div className="rounded-lg border border-b1 bg-surface p-3">
+                <div className="font-mono text-xl font-semibold text-accent">{automaticChanges}</div>
+                <div className="mt-1 text-[9px] font-bold uppercase tracking-[.1em] text-t3">Automatic</div>
+              </div>
+              <div className="rounded-lg border border-b1 bg-surface p-3">
+                <div className="font-mono text-xl font-semibold text-amber">{needsReview}</div>
+                <div className="mt-1 text-[9px] font-bold uppercase tracking-[.1em] text-t3">Review</div>
+              </div>
+              <div className="rounded-lg border border-violet/25 bg-violet/5 p-3">
+                <div className="font-mono text-xl font-semibold text-violet">{candidates.length}</div>
+                <div className="mt-1 text-[9px] font-bold uppercase tracking-[.1em] text-t3">Type‑4</div>
+              </div>
+            </div>
+
+            {candidates.length > 0 && (
+              <section className="mt-6">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold text-t1">Type‑4 approvals</h4>
+                  <span className="badge-type4">{approvedType4.length} selected</span>
+                </div>
+                <p className="mt-2 text-[11px] leading-5 text-t3">Approving a candidate replaces a compatible later function with a wrapper calling the earlier function. Test the generated code before use.</p>
+                <div className="mt-3 space-y-2">
+                  {candidates.map(candidate => {
+                    const isApproved = approvedType4.includes(candidate.id)
+                    const source = `${candidate.files?.[0] || 'Unknown file'} · L${candidate.lines?.[0]?.[0] || '?'}–${candidate.lines?.[0]?.[1] || '?'}`
+                    const target = `${candidate.files?.[1] || 'Unknown file'} · L${candidate.lines?.[1]?.[0] || '?'}–${candidate.lines?.[1]?.[1] || '?'}`
+                    return (
+                      <label key={candidate.id} className={'block rounded-lg border p-3 transition-colors ' + (candidate.eligible ? (isApproved ? 'cursor-pointer border-violet/60 bg-violet/10' : 'cursor-pointer border-b1 bg-surface hover:border-violet/45') : 'cursor-not-allowed border-b1/50 bg-surface/40 opacity-55')}>
+                        <span className="flex items-start gap-3">
+                          <input className="mt-0.5 h-4 w-4 accent-violet" type="checkbox" disabled={!candidate.eligible || busy} checked={isApproved} onChange={() => toggleApproval(candidate.id)} />
+                          <span className="min-w-0">
+                            <span className="block truncate font-mono text-[11px] text-t2">{source}</span>
+                            <span className="mt-1 block truncate font-mono text-[11px] text-t3">→ {target}</span>
+                            <span className={'mt-2 block text-[10px] ' + (candidate.eligible ? 'text-violet' : 'text-t3')}>{candidate.eligible ? 'Ready after your approval' : candidate.note}</span>
+                          </span>
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+                <button onClick={onRefresh} disabled={busy || approvedType4.length === 0} className="btn btn-violet btn-sm mt-3 w-full justify-center">{busy ? 'Updating preview…' : 'Update preview with approvals'}</button>
+              </section>
+            )}
+          </aside>
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-b1 p-4">
-          <button onClick={onClose} className="btn btn-ghost btn-sm">Cancel</button>
-          <button onClick={onDownload} disabled={busy} className="btn btn-primary btn-sm">{busy ? 'Preparing ZIP…' : 'Download improved code'}</button>
+        <div className="flex flex-col-reverse gap-3 border-t border-b1 bg-[#161f2b] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="text-[11px] text-t3">Downloads contain a copy of your code; your uploaded files remain unchanged.</p>
+          <div className="flex justify-end gap-2">
+            <button onClick={onClose} className="btn btn-ghost btn-sm">Cancel</button>
+            <button onClick={onDownload} disabled={busy} className="btn btn-primary btn-sm">{busy ? 'Preparing ZIP…' : 'Download improved code'}</button>
+          </div>
         </div>
       </div>
     </div>
@@ -451,7 +492,7 @@ export default function Results() {
                   onClick={() => setSelectedFile(null)}
                   className="text-t3 hover:text-rose transition-colors font-bold px-1"
                 >
-                  ✕
+                  <X size={13} aria-hidden="true" />
                 </button>
               </div>
             ) : (
