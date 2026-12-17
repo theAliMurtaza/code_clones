@@ -4,7 +4,17 @@ import { api } from '../utils/api'
 import { Spinner } from '../components/UI'
 import { SUPPORTED_EXTS } from '../utils/data'
 import { beginActivity } from '../utils/activity'
-import { FolderOpen, Info, Search, UploadCloud, X } from 'lucide-react'
+import {
+  CheckCircle2,
+  FileCode2,
+  FolderOpen,
+  Info,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+  UploadCloud,
+  X,
+} from 'lucide-react'
 
 // Recursively traverse directory entries from drag-and-drop
 async function getFilesFromDataTransfer(items) {
@@ -68,12 +78,12 @@ export default function Upload() {
   const [inputTab, setInputTab] = useState('upload') // 'upload' | 'local'
   const [localFolderPath, setLocalFolderPath] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [extractStats, setExtractStats] = useState(null) // { total, codeCount, skippedCount, folderName }
+  const [isDragging, setIsDragging] = useState(false)
+  const [extractStats, setExtractStats] = useState(null)
 
   const fileInputRef = useRef(null)
   const folderInputRef = useRef(null)
 
-  // Process files or file-with-path objects
   const processAndAddFiles = useCallback((items, folderHint = '') => {
     let rawList = []
     if (items.length && items[0].file) {
@@ -107,7 +117,7 @@ export default function Upload() {
           name,
           path: p,
           dir,
-          size: f.size > 1024 ? (f.size / 1024).toFixed(1) + ' KB' : f.size + ' B',
+          size: f.size > 1024 ? `${(f.size / 1024).toFixed(1)} KB` : `${f.size} B`,
           ext: ext.toUpperCase(),
           valid: true,
           raw: f,
@@ -119,8 +129,8 @@ export default function Upload() {
 
     if (added.length === 0) {
       toast(
-        'No coding files found',
-        `No supported files (${SUPPORTED_EXTS.join(', ')}) extracted.`,
+        'No supported source files found',
+        `Supported formats: ${SUPPORTED_EXTS.join(', ')}.`,
         'warn'
       )
       return
@@ -146,12 +156,16 @@ export default function Upload() {
 
     if (skippedCount > 0) {
       toast(
-        `Extracted ${codeCount} coding file(s)`,
-        `Filtered out ${skippedCount} non-coding/binary files`,
+        `Added ${codeCount} source file${codeCount === 1 ? '' : 's'}`,
+        `Skipped ${skippedCount} non-source file${skippedCount === 1 ? '' : 's'}.`,
         'success'
       )
     } else {
-      toast(`${codeCount} coding file(s) added`, 'Ready for clone detection', 'success')
+      toast(
+        `Added ${codeCount} source file${codeCount === 1 ? '' : 's'}`,
+        'Ready to run clone detection.',
+        'success'
+      )
     }
 
     if (!isAuthed) {
@@ -161,8 +175,9 @@ export default function Upload() {
 
   const onDrop = useCallback(async (e) => {
     e.preventDefault()
+    setIsDragging(false)
     if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
-      const finish = beginActivity('Reading your folder…')
+      const finish = beginActivity('Reading folder contents…')
       try {
         const filesWithPaths = await getFilesFromDataTransfer(e.dataTransfer.items)
         if (filesWithPaths.length > 0) {
@@ -170,7 +185,7 @@ export default function Upload() {
           return
         }
       } catch (err) {
-        toast('Folder could not be read', err.message || 'Please select the folder again.', 'error')
+        toast('Could not read folder', err.message || 'Please select the folder again.', 'error')
         return
       } finally {
         finish()
@@ -193,7 +208,7 @@ export default function Upload() {
   const executeDetection = async (authToken) => {
     const valid = uploadedFiles.filter(f => f.valid)
     if (valid.length === 0) {
-      toast('No valid files', 'Add .py or .java files first', 'warn')
+      toast('No source files selected', `Add ${SUPPORTED_EXTS.join(', ')} files first.`, 'warn')
       return
     }
     const token = authToken || getToken()
@@ -211,7 +226,7 @@ export default function Upload() {
       setJobProgress(null)
       setPage('detection')
     } catch (err) {
-      toast('Submission failed', err.message, 'error')
+      toast('Could not start analysis', err.message, 'error')
     } finally {
       setIsSubmitting(false)
     }
@@ -220,11 +235,11 @@ export default function Upload() {
   const runAnalysis = async () => {
     const valid = uploadedFiles.filter(f => f.valid)
     if (valid.length === 0) {
-      toast('No valid files', 'Add .py or .java files first', 'warn')
+      toast('No source files selected', `Add ${SUPPORTED_EXTS.join(', ')} files first.`, 'warn')
       return
     }
     if (!isAuthed) {
-      toast('Authentication required', 'Please sign in or create an account to run analysis', 'info')
+      toast('Sign in required', 'Sign in or create an account to run an analysis.', 'info')
       openAuthModal('login', () => executeDetection())
       return
     }
@@ -234,12 +249,12 @@ export default function Upload() {
   const runLocalFolderAnalysis = async () => {
     const trimmed = localFolderPath.trim()
     if (!trimmed) {
-      toast('Path required', 'Enter a local folder path to scan', 'warn')
+      toast('Folder path required', 'Enter a local directory path to scan.', 'warn')
       return
     }
     const token = getToken()
     if (!token) {
-      toast('Authentication required', 'Please sign in to scan local folders', 'info')
+      toast('Sign in required', 'Sign in to scan a local directory.', 'info')
       openAuthModal('login', () => runLocalFolderAnalysis())
       return
     }
@@ -257,59 +272,66 @@ export default function Upload() {
     }
   }
 
+  const validCount = uploadedFiles.filter(f => f.valid).length
+
   return (
     <div className="animate-fadeUp max-w-7xl mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[.12em] text-accent">New analysis</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-t1">Add code for review</h1>
-          <p className="mt-1 text-sm text-t3">
-            Upload files or a project folder to compare code across the full analysis pipeline.
+          <h1 className="text-2xl font-semibold tracking-tight text-t1">Upload Code</h1>
+          <p className="mt-1 text-sm text-t2">
+            Add source files or a project folder to check for exact, structural, and semantic duplicates.
           </p>
         </div>
 
-        {/* Input mode selector tabs */}
-        <div className="flex max-w-full overflow-x-auto p-1 bg-s2 border border-b1 rounded-lg gap-1">
+        {/* Mode switcher */}
+        <div className="inline-flex p-1 bg-s2 border border-b1 rounded-xl gap-1">
           <button
+            type="button"
             onClick={() => setInputTab('upload')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
               inputTab === 'upload'
-                ? 'bg-surface text-accent shadow-sm border border-b1'
-                : 'text-t3 hover:text-t1'
+                ? 'bg-surface text-t1 shadow-sm border border-b1/80'
+                : 'text-t2 hover:text-t1'
             }`}
           >
-            Folder & Files Upload
+            Files &amp; Folders
           </button>
           <button
+            type="button"
             onClick={() => setInputTab('local')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
               inputTab === 'local'
-                ? 'bg-surface text-accent shadow-sm border border-b1'
-                : 'text-t3 hover:text-t1'
+                ? 'bg-surface text-t1 shadow-sm border border-b1/80'
+                : 'text-t2 hover:text-t1'
             }`}
           >
-            Scan Local Directory
+            Local Directory
           </button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column (7 cols): Upload / Path Input */}
+        {/* Left column */}
         <div className="lg:col-span-7 space-y-4">
           {inputTab === 'upload' ? (
             <>
-              {/* Drop Zone */}
               <div
                 onDrop={onDrop}
-                onDragOver={e => e.preventDefault()}
-                className="border-2 border-dashed border-b2 rounded-xl p-8 sm:p-10 text-center bg-surface hover:bg-accent/[.035] hover:border-accent/50 transition-colors group"
+                onDragOver={e => { e.preventDefault(); if (!isDragging) setIsDragging(true) }}
+                onDragLeave={e => { if (e.currentTarget === e.target) setIsDragging(false) }}
+                className={`border-2 border-dashed rounded-xl p-8 sm:p-10 text-center transition-all ${
+                  isDragging
+                    ? 'border-accent bg-accent/[.06] scale-[1.005]'
+                    : 'border-b2 bg-surface hover:border-accent/60 hover:bg-accent/[.02]'
+                }`}
               >
                 <input
                   ref={fileInputRef}
                   type="file"
                   multiple
                   hidden
-                  accept=".py,.java"
+                  accept={SUPPORTED_EXTS.join(',')}
                   onChange={e => e.target.files && processAndAddFiles(e.target.files)}
                 />
                 <input
@@ -328,18 +350,18 @@ export default function Upload() {
                   }}
                 />
 
-                <div className="w-14 h-14 rounded-xl bg-accent/10 border border-accent/25 flex items-center justify-center mx-auto mb-4 text-accent">
-                  <UploadCloud size={26} strokeWidth={1.7} aria-hidden="true" />
+                <div className="w-12 h-12 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center mx-auto mb-4 text-accent">
+                  <UploadCloud size={24} strokeWidth={1.8} aria-hidden="true" />
                 </div>
 
-                <div className="text-sm font-semibold text-t1 mb-1">
-                  Drop folder or source files here
+                <div className="text-base font-semibold text-t1">
+                  Drop a project folder or source files here
                 </div>
-                <p className="text-xs text-t3 font-mono mb-4 max-w-md mx-auto">
-                  Drag & drop an entire project folder. The system will recursively scan and extract coding files from it.
+                <p className="text-sm text-t2 mt-1.5 mb-5 max-w-md mx-auto leading-relaxed">
+                  Subfolders are scanned automatically and non-source files are ignored.
                 </p>
 
-                <div className="flex flex-wrap items-center justify-center gap-3">
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => folderInputRef.current?.click()}
@@ -354,75 +376,74 @@ export default function Upload() {
                     onClick={() => fileInputRef.current?.click()}
                     className="btn btn-ghost btn-sm"
                   >
-                    <UploadCloud size={15} aria-hidden="true" />
+                    <FileCode2 size={15} aria-hidden="true" />
                     Select Files
                   </button>
                 </div>
 
-                <div className="flex items-center justify-center gap-2 mt-4 pt-3 border-t border-b1/60">
-                  <span className="text-[10px] font-mono text-t3">Coding files extracted:</span>
+                <div className="flex flex-wrap items-center justify-center gap-2 mt-6 pt-4 border-t border-b1">
+                  <span className="text-xs text-t3">Supported formats:</span>
                   {SUPPORTED_EXTS.map(e => (
-                    <span key={e} className="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-s2 border border-b1 text-t2">
+                    <span key={e} className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-bg border border-b1 text-t2">
                       {e}
                     </span>
                   ))}
                 </div>
               </div>
 
-              {/* Extraction Feedback Banner */}
               {extractStats && (
-                <div className="p-3.5 bg-accent/5 border border-accent/20 rounded-xl flex items-center justify-between gap-3 text-xs font-mono">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-2 h-2 rounded-full bg-success flex-shrink-0 animate-pulse2" />
+                <div className="p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-xl flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CheckCircle2 size={16} className="text-accent flex-shrink-0" aria-hidden="true" />
                     <span className="text-t1 truncate">
-                      Extracted <strong>{extractStats.codeCount}</strong> coding files from{' '}
-                      <span className="text-accent">{extractStats.folderName || 'folder'}</span>
+                      Found <strong>{extractStats.codeCount}</strong> source file{extractStats.codeCount === 1 ? '' : 's'} in{' '}
+                      <span className="font-mono font-medium text-emerald">{extractStats.folderName || 'selection'}</span>
                       {extractStats.skippedCount > 0 && (
-                        <span className="text-t3 ml-1 font-normal">
-                          ({extractStats.skippedCount} non-coding files skipped)
+                        <span className="text-t2 ml-1">
+                          ({extractStats.skippedCount} non-source skipped)
                         </span>
                       )}
                     </span>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setExtractStats(null)}
-                    className="text-t3 hover:text-t1 flex-shrink-0 p-1"
-                    aria-label="Dismiss extraction notice"
+                    className="action-icon-btn !h-7 !w-7 flex-shrink-0"
+                    aria-label="Dismiss notice"
                   >
-                    <X size={15} aria-hidden="true" />
+                    <X size={14} aria-hidden="true" />
                   </button>
                 </div>
               )}
             </>
           ) : (
-            /* Local Directory Path Input */
-            <div className="card p-6 space-y-4">
-              <div className="space-y-1">
-                <label className="lbl">Local Project Directory Path</label>
-                <p className="text-xs text-t3 font-mono">
-                  Enter the directory path on the API server. The engine will scan subdirectories and extract all coding files.
+            <div className="card p-6 space-y-5">
+              <div>
+                <label htmlFor="local-dir-input" className="lbl">Directory path on server</label>
+                <p className="text-xs text-t2 mb-3">
+                  Enter an absolute folder path accessible by the backend service. All supported files in nested directories will be included.
                 </p>
-              </div>
 
-              <div className="space-y-2">
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-t3">
-                    <FolderOpen size={15} aria-hidden="true" />
+                    <FolderOpen size={16} aria-hidden="true" />
                   </div>
                   <input
+                    id="local-dir-input"
                     type="text"
                     value={localFolderPath}
                     onChange={e => setLocalFolderPath(e.target.value)}
                     placeholder="e.g. D:/my_repo/src or C:\projects\sample"
-                    className="inp pl-9 text-xs"
+                    className="inp pl-10 font-mono text-xs"
                   />
                 </div>
-                <div className="flex items-center justify-between text-[11px] font-mono text-t3">
-                  <span>Supported files (.py, .java) will be automatically detected</span>
+                <div className="flex items-center justify-between text-xs text-t3 mt-2">
+                  <span>Automatically detects {SUPPORTED_EXTS.join(', ')} files</span>
                   {localFolderPath && (
                     <button
+                      type="button"
                       onClick={() => setLocalFolderPath('')}
-                      className="text-rose hover:underline"
+                      className="text-rose font-medium hover:underline cursor-pointer"
                     >
                       Clear
                     </button>
@@ -430,83 +451,88 @@ export default function Upload() {
                 </div>
               </div>
 
-              <div className="p-3.5 bg-s2 border border-b1 rounded-xl text-xs font-mono text-t2 space-y-1.5">
+              <div className="p-4 bg-bg border border-b1 rounded-xl text-xs text-t2 space-y-2">
                 <div className="font-semibold text-t1 flex items-center gap-1.5">
                   <Info size={14} className="text-accent" aria-hidden="true" />
-                  <span>How folder scanning works</span>
+                  <span>How directory scanning works</span>
                 </div>
-                <div className="text-[11px] text-t3 leading-relaxed">
-                  1. Scans the root folder and all child directories recursively.
-                  <br />
-                  2. Includes Python and Java files in every subfolder; skips other file types.
-                  <br />
-                  3. Preserves full relative file paths so clone locations are crystal-clear.
-                </div>
+                <ul className="list-disc pl-4 space-y-1 text-t2 leading-relaxed">
+                  <li>Scans the selected folder and all subdirectories recursively.</li>
+                  <li>Includes supported source files and skips build artifacts, binaries, and docs.</li>
+                  <li>Preserves relative file paths in your results for easy navigation.</li>
+                </ul>
               </div>
 
               <button
+                type="button"
                 onClick={runLocalFolderAnalysis}
                 disabled={!localFolderPath.trim() || isSubmitting}
+                aria-busy={isSubmitting || undefined}
                 className="btn btn-primary w-full justify-center btn-lg"
               >
                 {isSubmitting ? (
                   <>
-                    <Spinner size={16} className="text-white" />
-                    Scanning & Analyzing…
+                    <Spinner size={16} strokeWidth={3.2} className="text-white" />
+                    Scanning Directory…
                   </>
                 ) : (
                   <>
                     <Search size={16} aria-hidden="true" />
-                    Scan Local Folder & Detect Clones
+                    Scan Directory &amp; Run Detection
                   </>
                 )}
               </button>
             </div>
           )}
 
-          {/* Extracted Files List with File Paths */}
+          {/* Selected files list */}
           {inputTab === 'upload' && uploadedFiles.length > 0 && (
             <div className="card overflow-hidden">
               <div className="card-header">
                 <div className="flex items-center gap-2">
-                  <span className="card-title">Extracted Files ({uploadedFiles.length})</span>
+                  <h2 className="card-title">Selected Files</h2>
+                  <span className="text-xs font-medium text-t3 bg-s2 px-2 py-0.5 rounded-full border border-b1 tabular-nums">
+                    {uploadedFiles.length}
+                  </span>
                 </div>
                 <button
+                  type="button"
                   onClick={clearAllFiles}
-                  className="text-[11px] font-mono text-t3 hover:text-rose transition-colors"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-t3 hover:text-rose transition-colors cursor-pointer"
                 >
-                  Clear All
+                  <Trash2 size={13} aria-hidden="true" />
+                  Clear all
                 </button>
               </div>
 
-              <div className="p-2 space-y-1 max-h-72 overflow-y-auto divide-y divide-b1/40">
+              <div className="p-2 max-h-72 overflow-y-auto divide-y divide-b1/60">
                 {uploadedFiles.map((f, i) => (
                   <div
                     key={f.path || i}
-                    className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-s2/60 transition-colors"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-bg transition-colors"
                   >
-                    <div className="w-8 h-8 rounded-lg bg-s3 flex items-center justify-center text-[9px] font-bold font-mono text-accent flex-shrink-0 border border-b1">
+                    <div className="w-8 h-8 rounded-lg bg-bg flex items-center justify-center text-[10px] font-semibold font-mono text-emerald flex-shrink-0 border border-b1">
                       {f.ext}
                     </div>
 
                     <div className="flex-1 min-w-0">
                       <div className="text-xs font-mono text-t1 truncate" title={f.path || f.name}>
-                        {f.dir && <span className="text-t3 opacity-80">{f.dir}</span>}
+                        {f.dir && <span className="text-t3">{f.dir}</span>}
                         <span className="font-semibold">{f.name}</span>
                       </div>
-                      <div className="text-[10px] text-t3 font-mono flex items-center gap-2 mt-0.5">
-                        <span>{f.size}</span>
-                        {f.dir && <span className="truncate max-w-[200px] text-accent/80">path: {f.path}</span>}
+                      <div className="text-[11px] text-t3 mt-0.5 tabular-nums">
+                        {f.size}
                       </div>
                     </div>
 
                     <button
+                      type="button"
                       onClick={() => removeFile(i)}
                       title="Remove file"
-                      className="text-t3 hover:text-rose transition-colors p-1"
                       aria-label={`Remove ${f.name}`}
+                      className="action-icon-danger !h-7 !w-7 !border-transparent !shadow-none"
                     >
-                      <X size={16} aria-hidden="true" />
+                      <Trash2 size={14} strokeWidth={1.85} aria-hidden="true" />
                     </button>
                   </div>
                 ))}
@@ -515,63 +541,71 @@ export default function Upload() {
           )}
         </div>
 
-        {/* Right Column (5 cols): Parameters & Execution */}
-        <div className="lg:col-span-5 space-y-5">
-          <div className="card p-5 space-y-5">
+        {/* Right column */}
+        <div className="lg:col-span-5 space-y-4">
+          <div className="card p-6 space-y-5">
+            <div className="flex items-center gap-2 text-t1">
+              <SlidersHorizontal size={16} className="text-accent" aria-hidden="true" />
+              <h2 className="card-title">Detection Settings</h2>
+            </div>
+
             <div>
               <div className="flex justify-between items-center mb-2">
-                <label className="lbl mb-0">Similarity Threshold</label>
-                <span className="text-xs font-bold font-mono text-accent">
+                <label htmlFor="threshold-slider" className="lbl mb-0">Similarity Threshold</label>
+                <span className="text-sm font-semibold font-mono text-emerald tabular-nums">
                   {Math.round(threshold * 100)}%
                 </span>
               </div>
               <input
+                id="threshold-slider"
                 type="range"
                 min={40}
                 max={99}
                 value={Math.round(threshold * 100)}
                 onChange={e => setThreshold(Number(e.target.value) / 100)}
-                className="w-full h-1.5 rounded-full bg-s3 appearance-none cursor-pointer accent-accent"
+                className="w-full h-2 rounded-full bg-s2 appearance-none cursor-pointer accent-accent"
               />
-              <div className="flex justify-between text-[10px] font-mono text-t3 mt-1.5">
-                <span>40% (Semantic / Broad)</span>
-                <span>99% (Exact Copy)</span>
+              <div className="flex justify-between text-xs text-t3 mt-2">
+                <span>40% · Broader matches</span>
+                <span>99% · Exact copies</span>
               </div>
             </div>
 
-            <div className="p-3.5 bg-s2 rounded-xl border border-b1 space-y-2 text-[11px] font-mono text-t2">
-              <div className="flex items-center gap-2">
-                <div className="w-1.5 h-1.5 rounded-full bg-success flex-shrink-0"/>
-                <span>Automatic coding file extraction from folders</span>
+            <div className="p-4 bg-bg rounded-xl border border-b1 space-y-2.5 text-xs text-t2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-accent flex-shrink-0" />
+                <span>Extracts supported code files from nested folders</span>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="w-1.5 h-1.5 rounded-full bg-accent flex-shrink-0"/>
-                <span>Full relative file paths preserved for every clone</span>
+              <div className="flex items-center gap-2.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 flex-shrink-0" />
+                <span>Preserves relative file paths for every match</span>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="w-1.5 h-1.5 rounded-full bg-violet flex-shrink-0"/>
-                <span>Type-1 to Type-4 clone classification</span>
+              <div className="flex items-center gap-2.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-violet flex-shrink-0" />
+                <span>Classifies Type-1 through Type-4 clone pairs</span>
               </div>
             </div>
 
             {inputTab === 'upload' && (
               <button
+                type="button"
                 onClick={runAnalysis}
-                disabled={uploadedFiles.filter(f => f.valid).length === 0 || isSubmitting}
+                disabled={validCount === 0 || isSubmitting}
+                aria-busy={isSubmitting || undefined}
                 className="btn btn-primary w-full justify-center btn-lg"
               >
                 {isSubmitting ? (
                   <>
-                    <Spinner size={16} className="text-white" />
-                    Submitting…
+                    <Spinner size={16} strokeWidth={3.2} className="text-white" />
+                    Starting Analysis…
                   </>
                 ) : (
                   <>
                     <Search size={16} aria-hidden="true" />
                     Run Clone Detection
-                    {uploadedFiles.filter(f => f.valid).length > 0 && (
-                      <span className="ml-1 text-white/80 font-normal">
-                        ({uploadedFiles.filter(f => f.valid).length} coding file{uploadedFiles.filter(f => f.valid).length > 1 ? 's' : ''})
+                    {validCount > 0 && (
+                      <span className="text-white/85 font-normal">
+                        ({validCount} file{validCount === 1 ? '' : 's'})
                       </span>
                     )}
                   </>
@@ -580,13 +614,13 @@ export default function Upload() {
             )}
           </div>
 
-          <div className="p-4 bg-surface border border-b1 rounded-xl text-[11px] font-mono text-t3 space-y-2">
-            <div className="text-t1 font-semibold flex items-center gap-1.5">
-              <FolderOpen size={14} className="text-accent" aria-hidden="true" />
-              <span>Folder input capabilities</span>
+          <div className="card p-5 space-y-2">
+            <div className="text-xs font-semibold text-t1 flex items-center gap-2">
+              <FolderOpen size={15} className="text-accent" aria-hidden="true" />
+              <span>Automatic filtering</span>
             </div>
-            <p className="leading-relaxed">
-              When uploading a folder, non-coding files (images, documentation, dependencies, git metadata) are automatically ignored. Only supported code files are compared against each other, and all results will show their complete file paths.
+            <p className="text-xs text-t2 leading-relaxed">
+              Images, documentation, dependencies, and git metadata are automatically skipped when you drop a full repository folder.
             </p>
           </div>
         </div>

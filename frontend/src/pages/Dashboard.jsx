@@ -1,12 +1,26 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { useApp } from '../context/AppContext'
-import { StatCard, Spinner, Badge, EmptyState } from '../components/UI'
-import { WEEKLY_ACTIVITY, STATUS_BADGE, CLONE_TYPE_META } from '../utils/data'
+import { StatCard, Spinner, Badge, EmptyState, TableSkeleton } from '../components/UI'
+import { WEEKLY_ACTIVITY, STATUS_BADGE, STATUS_LABEL, CLONE_TYPE_META, formatDate } from '../utils/data'
 import { api } from '../utils/api'
+import {
+  ArrowRight,
+  CopyCheck,
+  Cpu,
+  Eye,
+  FileCode2,
+  FolderSearch,
+  RefreshCw,
+} from 'lucide-react'
 
 export default function Dashboard() {
-  const { recentJobs, dashStats, loadingDash, refreshDashboard, setPage, getToken, setJobResults, setJobProgress, setCurrentJobId, toast } = useApp()
+  const {
+    recentJobs, dashStats, loadingDash, refreshDashboard,
+    setPage, getToken, setJobResults, setJobProgress, setCurrentJobId, toast,
+  } = useApp()
+
+  const [openingId, setOpeningId] = useState(null)
 
   useEffect(() => { refreshDashboard() }, [])
 
@@ -19,140 +33,191 @@ export default function Dashboard() {
   const total = dist.reduce((a, d) => a + d.n, 0)
 
   const openProject = async (jobId) => {
+    setOpeningId(jobId)
     try {
-      const project = await api.job(jobId, getToken())
+      const project = await api.job(jobId, getToken(), { silent: true })
       setCurrentJobId(jobId)
       setJobProgress(project)
       setJobResults(project)
       setPage(['queued', 'running'].includes(project.status) ? 'detection' : 'results')
     } catch (error) {
       toast('Could not open this analysis', error.message || 'Please try again.', 'error')
+    } finally {
+      setOpeningId(null)
     }
   }
 
   const STATS = [
-    { label: 'Total Analyses',   value: dashStats?.total_jobs   ?? '—', color: '#2563eb', sub: 'completed jobs' },
-    { label: 'Clone Pairs Found',value: dashStats?.total_pairs  ?? '—', color: '#7c3aed', sub: 'across all analyses' },
-    { label: 'Code Fragments',   value: dashStats?.total_fragments ?? '—', color: '#059669', sub: 'analyzed fragments' },
-    { label: 'Model',            value: 'GCB',                         color: '#d97706', sub: 'GraphCodeBERT' },
+    { label: 'Total Analyses',    value: dashStats?.total_jobs      ?? '—', color: '#059669', sub: 'Saved runs',           icon: FolderSearch },
+    { label: 'Clone Pairs Found', value: dashStats?.total_pairs     ?? '—', color: '#7c3aed', sub: 'Across all projects',  icon: CopyCheck },
+    { label: 'Code Fragments',    value: dashStats?.total_fragments ?? '—', color: '#2563eb', sub: 'Functions & classes',  icon: FileCode2 },
+    { label: 'Detection Engine',  value: 'GCB',                             color: '#d97706', sub: 'GraphCodeBERT',        icon: Cpu },
   ]
 
   return (
     <div className="animate-fadeUp max-w-7xl mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[.12em] text-accent">Overview</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-t1">Code health at a glance</h1>
-          <p className="mt-1 text-sm text-t3">Track clone analysis activity and keep duplication visible.</p>
-        </div>
-        <div className="rounded-lg border border-b1 bg-surface px-3 py-2 text-xs text-t2">
-          <span className="mr-2 inline-block h-2 w-2 rounded-full bg-success" aria-hidden="true" />
-          Workspace active
+          <h1 className="text-2xl font-semibold tracking-tight text-t1">Dashboard</h1>
+          <p className="mt-1 text-sm text-t2">Review recent analyses and track code duplication across your projects.</p>
         </div>
       </div>
-      {/* Stats */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+
+      {/* Key stats */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {STATS.map(s => <StatCard key={s.label} {...s} />)}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
-        {/* Recent jobs */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
+        {/* Recent analyses */}
         <div className="xl:col-span-3 card">
           <div className="card-header">
-            <div className="card-title">Recent Analyses</div>
+            <h2 className="card-title">Recent Analyses</h2>
             <div className="flex items-center gap-2">
-              <button onClick={refreshDashboard} disabled={loadingDash}
-                className="btn btn-ghost btn-sm">
-                {loadingDash ? <Spinner size={12}/> : (
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                    <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/>
-                  </svg>
-                )}
+              <button
+                type="button"
+                onClick={refreshDashboard}
+                disabled={loadingDash}
+                aria-busy={loadingDash || undefined}
+                className="btn btn-ghost btn-sm"
+              >
+                {loadingDash ? <Spinner size={13} strokeWidth={3.2} /> : <RefreshCw size={13} aria-hidden="true" />}
                 Refresh
               </button>
-              <button onClick={() => setPage('account')} className="btn btn-ghost btn-sm">View All</button>
+              <button type="button" onClick={() => setPage('account')} className="btn btn-ghost btn-sm">
+                View All
+                <ArrowRight size={13} aria-hidden="true" />
+              </button>
             </div>
           </div>
-          {loadingDash ? (
-            <div className="p-10 flex items-center justify-center gap-3 text-t3 text-sm">
-              <Spinner size={16}/> Loading jobs…
-            </div>
+
+          {loadingDash && recentJobs.length === 0 ? (
+            <TableSkeleton rows={4} cols={5} />
           ) : recentJobs.length === 0 ? (
             <EmptyState
-              icon={<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>}
+              icon={<FileCode2 size={22} strokeWidth={1.7} aria-hidden="true" />}
               title="No analyses yet"
-              sub="Upload Python or Java files to detect code clones."
-              action={<button onClick={() => setPage('upload')} className="btn btn-primary btn-sm">Start first analysis</button>}
+              sub="Upload Python, Java, or C source files to detect code clones."
+              action={
+                <button type="button" onClick={() => setPage('upload')} className="btn btn-primary btn-sm">
+                  Start First Analysis
+                </button>
+              }
             />
           ) : (
             <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-xs">
-              <thead>
-                <tr className="border-b border-b1">
-                  {['Files','Pairs','Status','Date',''].map(h => (
-                    <th key={h} className="text-left px-5 py-2.5 text-[9px] font-semibold font-mono text-t3 uppercase tracking-wider">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {recentJobs.slice(0, 8).map(j => (
-                  <tr key={j.id} className="border-b border-b1/50 hover:bg-s2/60 transition-colors cursor-pointer"
-                    onClick={() => openProject(j.id)}>
-                    <td className="px-5 py-3 font-medium text-t1 max-w-[180px]">
-                      <div className="truncate">{j.files?.join(', ') || 'Analysis'}</div>
-                    </td>
-                    <td className="px-5 py-3 font-mono text-t2 font-bold">{j.total_pairs ?? '—'}</td>
-                    <td className="px-5 py-3">
-                      <Badge type={STATUS_BADGE[j.status] ?? 'blue'}>{j.status}</Badge>
-                    </td>
-                    <td className="px-5 py-3 font-mono text-t3 text-[10px]">
-                      {j.created_at?.slice(0, 10) ?? ''}
-                    </td>
-                    <td className="px-5 py-3">
-                      <button onClick={e => { e.stopPropagation(); openProject(j.id) }}
-                        className="btn btn-ghost btn-sm">Open</button>
-                    </td>
+              <table className="w-full min-w-[580px] text-[13px]">
+                <thead>
+                  <tr className="border-b border-b1 bg-bg/60">
+                    {['Files', 'Pairs', 'Status', 'Date', ''].map((h, i) => (
+                      <th
+                        key={h || i}
+                        className={`px-5 py-3 text-[11px] font-semibold text-t3 uppercase tracking-[.04em] ${i === 4 ? 'text-right' : 'text-left'}`}
+                      >
+                        {h}
+                      </th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-b1/70">
+                  {recentJobs.slice(0, 8).map(j => {
+                    const isOpening = openingId === j.id
+                    return (
+                      <tr
+                        key={j.id}
+                        className="hover:bg-bg/80 transition-colors cursor-pointer"
+                        onClick={() => openProject(j.id)}
+                      >
+                        <td className="px-5 py-3.5 font-medium text-t1 max-w-[200px]">
+                          <div className="truncate" title={j.files?.join(', ') || 'Analysis'}>
+                            {j.files?.join(', ') || 'Analysis'}
+                          </div>
+                        </td>
+                        <td className="px-5 py-3.5 font-mono font-semibold text-t1 tabular-nums">
+                          {j.total_pairs ?? '—'}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <Badge type={STATUS_BADGE[j.status] ?? 'blue'}>
+                            {STATUS_LABEL[j.status] || j.status}
+                          </Badge>
+                        </td>
+                        <td className="px-5 py-3.5 text-xs text-t2 whitespace-nowrap">
+                          {formatDate(j.created_at)}
+                        </td>
+                        <td className="px-5 py-3.5 text-right">
+                          <button
+                            type="button"
+                            onClick={e => { e.stopPropagation(); openProject(j.id) }}
+                            disabled={isOpening}
+                            aria-busy={isOpening || undefined}
+                            className="action-pill-view"
+                          >
+                            {isOpening
+                              ? <Spinner size={14} strokeWidth={3.2} />
+                              : <Eye size={15} strokeWidth={1.9} aria-hidden="true" />
+                            }
+                            <span>View</span>
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
 
         {/* Right column */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:col-span-2 xl:block xl:space-y-4">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:col-span-2 xl:block xl:space-y-5">
           <div className="card">
-            <div className="card-header"><div className="card-title">Clone Distribution</div></div>
-            <div className="card-body space-y-3">
+            <div className="card-header">
+              <h2 className="card-title">Clone Distribution</h2>
+            </div>
+            <div className="card-body space-y-3.5">
               {total === 0 ? (
-                <p className="text-xs text-t3 font-mono text-center py-4">
-                  Run an analysis to see clone breakdown
+                <p className="text-xs text-t3 text-center py-5">
+                  Run an analysis to see the breakdown by clone type.
                 </p>
               ) : dist.map(d => (
                 <div key={d.type}>
-                  <div className="flex justify-between text-[11px] font-mono mb-1.5">
-                    <span className="text-t2">{d.type}</span>
-                    <span className="font-bold" style={{ color: d.color }}>
+                  <div className="flex justify-between text-xs mb-1.5">
+                    <span className="font-medium text-t2">{d.type}</span>
+                    <span className="font-mono font-semibold tabular-nums" style={{ color: d.color }}>
                       {Math.round((d.n / total) * 100)}%
                     </span>
                   </div>
-                  <div className="h-1.5 bg-s3 rounded-full overflow-hidden">
-                    <div className="h-full rounded-full" style={{ width: `${(d.n/total)*100}%`, background: d.color }}/>
+                  <div className="h-2 bg-s2 rounded-full overflow-hidden">
+                    <div className="h-full rounded-full transition-all duration-500" style={{ width: `${(d.n / total) * 100}%`, background: d.color }} />
                   </div>
                 </div>
               ))}
             </div>
           </div>
+
           <div className="card">
-            <div className="card-header"><div className="card-title">Activity</div></div>
-            <div className="px-3 pb-3 pt-1">
-              <ResponsiveContainer width="100%" height={90}>
-                <BarChart data={WEEKLY_ACTIVITY} barSize={14}>
-                  <XAxis dataKey="day" tick={{ fontSize:9, fill:'#94a3b8', fontFamily:'monospace' }} axisLine={false} tickLine={false}/>
-                  <Tooltip contentStyle={{ background:'#ffffff', border:'1px solid #e1dfd5', borderRadius:8, fontSize:11, fontFamily:'monospace', color:'#142033' }} cursor={{ fill:'rgba(25,135,84,.06)' }}/>
-                  <Bar dataKey="v" radius={[2,2,0,0]}>
-                    {WEEKLY_ACTIVITY.map((_,i) => <Cell key={i} fill={i===WEEKLY_ACTIVITY.length-1?'#2563eb':'#e2e8f0'}/>)}
+            <div className="card-header">
+              <h2 className="card-title">Weekly Activity</h2>
+            </div>
+            <div className="px-4 pb-4 pt-3">
+              <ResponsiveContainer width="100%" height={110}>
+                <BarChart data={WEEKLY_ACTIVITY} barSize={16}>
+                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      background: '#ffffff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 10,
+                      fontSize: 12,
+                      color: '#0f172a',
+                      boxShadow: '0 8px 24px rgba(15,23,42,.08)',
+                    }}
+                    cursor={{ fill: 'rgba(5, 150, 105, .07)' }}
+                  />
+                  <Bar dataKey="v" name="Analyses" radius={[4, 4, 0, 0]}>
+                    {WEEKLY_ACTIVITY.map((_, i) => (
+                      <Cell key={i} fill={i === WEEKLY_ACTIVITY.length - 1 ? '#059669' : '#cbd5e1'} />
+                    ))}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -162,17 +227,17 @@ export default function Dashboard() {
       </div>
 
       {/* Clone type guide */}
-      <div className="card p-5">
-        <div className="card-title mb-4">Clone Type Reference</div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="card p-5 sm:p-6">
+        <h2 className="card-title mb-4">Clone Type Reference</h2>
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
           {Object.entries(CLONE_TYPE_META).map(([type, meta]) => (
-            <div key={type} className="p-4 bg-s2 rounded-xl border border-b1 hover:border-b2 transition-colors">
+            <div key={type} className="p-4 bg-bg rounded-xl border border-b1 hover:border-b2 transition-colors">
               <div className="flex items-center gap-2 mb-2">
-                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: meta.color }}/>
-                <span className="text-xs font-bold font-mono" style={{ color: meta.color }}>{type}</span>
+                <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: meta.color }} />
+                <span className="text-xs font-semibold font-mono" style={{ color: meta.color }}>{type}</span>
               </div>
-              <div className="text-xs font-semibold text-t1 mb-1">{meta.label}</div>
-              <div className="text-[11px] text-t3 leading-relaxed">{meta.desc}</div>
+              <div className="text-[13px] font-semibold text-t1 mb-1">{meta.label}</div>
+              <p className="text-xs text-t2 leading-relaxed">{meta.desc}</p>
             </div>
           ))}
         </div>

@@ -14,12 +14,23 @@ import './index.css'
 
 const PAGES = { dashboard: Dashboard, upload: Upload, detection: Detection, results: Results, benchmark: Benchmark, account: Account }
 
+function TopLoadingBar() {
+  const { isNetworkBusy } = useApp()
+  if (!isNetworkBusy) return null
+  return (
+    <div className="top-progress-track" role="progressbar" aria-label="Loading">
+      <div className="top-progress-bar" />
+    </div>
+  )
+}
+
 function Layout() {
   const { page, authModalOpen, authModalMode, closeAuthModal, authPendingAction } = useApp()
   const Page = PAGES[page] || Dashboard
 
   return (
     <div className="workspace-shell flex min-h-[100dvh] bg-bg">
+      <TopLoadingBar />
       <div className="flex w-full min-w-0" style={{ display: authModalOpen ? 'none' : undefined }}>
         <Sidebar />
         <div className="flex-1 flex flex-col min-w-0">

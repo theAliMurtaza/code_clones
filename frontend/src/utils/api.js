@@ -1,4 +1,5 @@
-import { beginActivity } from './activity'
+import { beginActivity, beginNetwork } from './activity'
+
 const BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 export const BASE_URL = BASE
 
@@ -9,11 +10,13 @@ async function req(path, options = {}, token = null) {
   }
   if (token) headers['Authorization'] = `Bearer ${token}`
 
-  const { timeout = 60000, silent = false, activity, ...fetchOptions } = options
+  const { timeout = 60000, silent = false, showBar = !path.includes('/health'), activity, ...fetchOptions } = options
+  const finishBar = showBar ? beginNetwork() : () => {}
   const finish = silent ? () => {} : beginActivity(activity || (
     path.includes('/auth/') ? 'Signing you in…' :
-    path.includes('/detect') ? 'Preparing your analysis…' :
-    options.method === 'DELETE' ? 'Deleting analysis…' : 'Loading your workspace…'))
+    path.includes('/detect') ? 'Starting analysis…' :
+    options.method === 'DELETE' ? 'Deleting analysis…' : 'Loading…'))
+
   const controller = new AbortController()
   const id = setTimeout(() => controller.abort(), timeout)
 
@@ -35,13 +38,14 @@ async function req(path, options = {}, token = null) {
     throw err
   } finally {
     finish()
+    finishBar()
     clearTimeout(id)
   }
 }
 
 export const api = {
-  health: (options = {}) => req('/health', { timeout: 10000, silent: true, ...options }),
-  googleConfig: () => req('/api/auth/google/config', { silent: true }),
+  health: (options = {}) => req('/health', { timeout: 10000, silent: true, showBar: false, ...options }),
+  googleConfig: () => req('/api/auth/google/config', { silent: true, showBar: false }),
   googleLogin: (credential, nonce) => req('/api/auth/google', {
     method: 'POST', body: JSON.stringify({ credential, nonce }),
   }),
@@ -54,9 +58,10 @@ export const api = {
   login: (email, password) =>
     req('/api/auth/login', {
       method: 'POST',
+      activity: 'Signing you in…',
       body: JSON.stringify({ email, password }),
     }),
-  me: (token) => req('/api/me', {}, token),
+  me: (token) => req('/api/me', { silent: true }, token),
   detect: async (files, threshold, token, filePaths = []) => {
     const form = new FormData()
     files.forEach((f, idx) => {
@@ -67,23 +72,25 @@ export const api = {
       form.append('paths_json', JSON.stringify(filePaths))
     }
     form.append('threshold', String(threshold))
-    return req('/api/detect', { method: 'POST', body: form }, token)
+    return req('/api/detect', { method: 'POST', body: form, activity: 'Uploading files and starting analysis…' }, token)
   },
   detectFolder: (folderPath, threshold, token) =>
     req('/api/detect/folder', {
       method: 'POST',
+      activity: 'Scanning folder and starting analysis…',
       body: JSON.stringify({ folder_path: folderPath, threshold: Number(threshold) }),
     }, token),
-  jobs:      (token)        => req('/api/jobs',            {}, token),
+  jobs:      (token)        => req('/api/jobs',            { silent: true }, token),
   job:       (id, token, options = {}) => req(`/api/jobs/${id}`, options, token),
-  source: (id, path, token) => req(`/api/jobs/${id}/source?path=${encodeURIComponent(path)}`, {}, token),
+  source:    (id, path, token) => req(`/api/jobs/${id}/source?path=${encodeURIComponent(path)}`, { silent: true }, token),
   refactorPreview: (id, approvedType4Ids, token) => req(`/api/jobs/${id}/refactor-preview`, {
     method: 'POST',
-    activity: 'Preparing your refactor preview…',
+    activity: 'Preparing refactor preview…',
     body: JSON.stringify({ approved_type4_ids: approvedType4Ids }),
   }, token),
   refactorPackage: async (id, approvedType4Ids, token) => {
-    const finish = beginActivity('Preparing your improved code package…')
+    const finishBar = beginNetwork()
+    const finish = beginActivity('Building improved code package…')
     try {
       const response = await fetch(`${BASE}/api/jobs/${id}/refactor-package`, {
         method: 'POST',
@@ -101,10 +108,11 @@ export const api = {
       }
     } finally {
       finish()
+      finishBar()
     }
   },
-  deleteJob: (id, token)    => req(`/api/jobs/${id}`, { method: 'DELETE' }, token),
-  stats: (token) => req('/api/stats', {}, token),
+  deleteJob: (id, token)    => req(`/api/jobs/${id}`, { method: 'DELETE', silent: true }, token),
+  stats:     (token)        => req('/api/stats', { silent: true }, token),
 }
 
 export function pollJob(jobId, token, { onProgress, onDone, onError, intervalMs = 2500 } = {}) {
@@ -115,21 +123,20 @@ export function pollJob(jobId, token, { onProgress, onDone, onError, intervalMs 
   const tick = async () => {
     if (cancelled) return
     try {
-      const data = await api.job(jobId, token, { silent: true })
+      const data = await api.job(jobId, token, { silent: true, showBar: false })
       if (cancelled) return
       consecutiveErrors = 0
       onProgress?.(data)
       if (data.status === 'done') {
         onDone?.(data)
       } else if (data.status === 'failed') {
-        onError?.(new Error(data.error || 'Job failed'))
+        onError?.(new Error(data.error || 'Analysis failed'))
       } else {
         timer = setTimeout(tick, intervalMs)
       }
     } catch (err) {
       if (cancelled) return
       consecutiveErrors++
-      // Allow up to 3 consecutive transient network glitches before declaring error
       if (consecutiveErrors >= 3) {
         onError?.(err)
       } else {

@@ -1,43 +1,45 @@
+import colors from 'tailwindcss/colors'
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
       fontFamily: {
-        sans: ['DM Sans', 'system-ui', 'sans-serif'],
-        mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       colors: {
-        /* ── Dark Theme Palette ── */
-        bg:      '#f6f4ee',   /* warm app canvas */
-        surface: '#ffffff',   /* primary surface */
-        s2:      '#f7f7f4',   /* raised surface */
-        s3:      '#edf0eb',   /* hover / subtle fill */
-        b1:      '#e1dfd5',   /* border default */
-        b2:      '#c7c4b8',   /* border hover */
-        accent:  '#198754',   /* workspace-green primary action */
-        emerald: '#15803d',   /* positive state */
-        violet:  '#a78bfa',   /* purple */
-        amber:   '#f59e0b',   /* orange/amber */
-        rose:    '#f43f5e',   /* red/rose */
-        success: '#22c55e',   /* success green */
-        t1:      '#142033',   /* primary text */
-        t2:      '#46556a',   /* secondary text */
-        t3:      '#718096',   /* muted text */
+        /* ── Clean Light Workspace Palette ── */
+        bg:      '#f8fafc',   /* crisp slate-50 canvas */
+        surface: '#ffffff',   /* pure white card surface */
+        s2:      '#f1f5f9',   /* subtle recessed surface */
+        s3:      '#e2e8f0',   /* hover / subtle fill */
+        b1:      '#e2e8f0',   /* default hairline border */
+        b2:      '#cbd5e1',   /* hover / emphasized border */
+        accent:  '#059669',   /* refined emerald primary */
+        emerald: { ...colors.emerald, DEFAULT: '#047857' },
+        violet:  { ...colors.violet,  DEFAULT: '#7c3aed' },
+        amber:   { ...colors.amber,   DEFAULT: '#d97706' },
+        rose:    { ...colors.rose,    DEFAULT: '#e11d48' },
+        success: '#16a34a',   /* positive / connected green */
+        t1:      '#0f172a',   /* high-contrast primary ink */
+        t2:      '#334155',   /* clear secondary body ink */
+        t3:      '#64748b',   /* readable muted metadata ink */
       },
       keyframes: {
-        fadeUp:  { from: { opacity: 0, transform: 'translateY(10px)' }, to: { opacity: 1, transform: 'translateY(0)' } },
-        slideIn: { from: { transform: 'translateX(110%)', opacity: 0 }, to: { transform: 'translateX(0)', opacity: 1 } },
-        pulse2:  { '0%,100%': { opacity: .4 }, '50%': { opacity: 1 } },
-        spin:    { to: { transform: 'rotate(360deg)' } },
-        shimmer: { from: { backgroundPosition: '-200% 0' }, to: { backgroundPosition: '200% 0' } },
+        fadeUp:   { from: { opacity: 0, transform: 'translateY(8px)' }, to: { opacity: 1, transform: 'translateY(0)' } },
+        slideIn:  { from: { transform: 'translateY(-8px) scale(.98)', opacity: 0 }, to: { transform: 'translateY(0) scale(1)', opacity: 1 } },
+        pulse2:   { '0%,100%': { opacity: .45 }, '50%': { opacity: 1 } },
+        spin:     { to: { transform: 'rotate(360deg)' } },
+        shimmer:  { from: { backgroundPosition: '-200% 0' }, to: { backgroundPosition: '200% 0' } },
       },
       animation: {
-        fadeUp:  'fadeUp .3s cubic-bezier(.22,1,.36,1) both',
-        slideIn: 'slideIn .3s ease both',
-        pulse2:  'pulse2 2.2s ease infinite',
+        fadeUp:  'fadeUp .24s cubic-bezier(.22,1,.36,1) both',
+        slideIn: 'slideIn .2s cubic-bezier(.22,1,.36,1) both',
+        pulse2:  'pulse2 2.2s ease-in-out infinite',
         spin:    'spin 1s linear infinite',
-        shimmer: 'shimmer 2s linear infinite',
+        shimmer: 'shimmer 1.6s ease-in-out infinite',
       },
     },
   },

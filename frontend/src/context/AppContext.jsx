@@ -18,13 +18,29 @@ export function AppProvider({ children }) {
   const [loadingDash,   setLoadingDash]   = useState(false)
   const [toasts,        setToasts]        = useState([])
   const toastId = useRef(0)
+
   const [activities, setActivities] = useState([])
+  const [networkIds, setNetworkIds] = useState([])
+  const isNetworkBusy = networkIds.length > 0
+
   useEffect(() => {
-    const update = ({ detail }) => setActivities(items => detail.active
+    const updateActivity = ({ detail }) => setActivities(items => detail.active
       ? [...items, detail] : items.filter(item => item.id !== detail.id))
-    window.addEventListener('clonescope:activity', update)
-    return () => window.removeEventListener('clonescope:activity', update)
+    const updateNetwork = ({ detail }) => setNetworkIds(ids => detail.active
+      ? [...ids, detail.id] : ids.filter(id => id !== detail.id))
+    window.addEventListener('clonescope:activity', updateActivity)
+    window.addEventListener('clonescope:network', updateNetwork)
+    return () => {
+      window.removeEventListener('clonescope:activity', updateActivity)
+      window.removeEventListener('clonescope:network', updateNetwork)
+    }
   }, [])
+
+  // Subtle professional progress cursor while non-blocking network requests run
+  useEffect(() => {
+    document.body.classList.toggle('cs-busy', isNetworkBusy && activities.length === 0)
+    return () => document.body.classList.remove('cs-busy')
+  }, [isNetworkBusy, activities.length])
 
   // Auth modal control
   const [authModalOpen, setAuthModalOpen] = useState(false)
@@ -32,13 +48,12 @@ export function AppProvider({ children }) {
   const [authPendingAction, setAuthPendingAction] = useState(null)
 
   // Backend connection & cold-start tracking
-  // status: 'connected' | 'waking' | 'offline' | 'checking'
   const [backendStatus, setBackendStatus] = useState('checking')
   const [wakeSeconds, setWakeSeconds] = useState(0)
   const healthCheckInterval = useRef(null)
   const wakeTimerRef = useRef(null)
 
-  const toast = useCallback((msg, sub='', type='success') => {
+  const toast = useCallback((msg, sub = '', type = 'success') => {
     const id = ++toastId.current
     setToasts(p => [...p, { id, msg, sub, type }].slice(-2))
     setTimeout(() => setToasts(p => p.filter(t => t.id !== id)), 5000)
@@ -82,7 +97,6 @@ export function AppProvider({ children }) {
 
   const getToken = useCallback(() => localStorage.getItem('cs_token') || '', [])
 
-  // Health check logic for cold start detection
   const checkHealth = useCallback(async () => {
     try {
       await api.health({ timeout: 12000 })
@@ -94,13 +108,11 @@ export function AppProvider({ children }) {
       }
       return true
     } catch {
-      // Backend is either sleeping or offline
       setBackendStatus(prev => (prev === 'connected' ? 'waking' : prev === 'checking' ? 'waking' : prev))
       return false
     }
   }, [])
 
-  // Wake timer ticker
   useEffect(() => {
     if (backendStatus === 'waking') {
       if (!wakeTimerRef.current) {
@@ -108,18 +120,15 @@ export function AppProvider({ children }) {
           setWakeSeconds(s => s + 1)
         }, 1000)
       }
-    } else {
-      if (wakeTimerRef.current) {
-        clearInterval(wakeTimerRef.current)
-        wakeTimerRef.current = null
-      }
+    } else if (wakeTimerRef.current) {
+      clearInterval(wakeTimerRef.current)
+      wakeTimerRef.current = null
     }
     return () => {
       if (wakeTimerRef.current) clearInterval(wakeTimerRef.current)
     }
   }, [backendStatus])
 
-  // Periodic health check
   useEffect(() => {
     checkHealth()
     healthCheckInterval.current = setInterval(() => {
@@ -158,10 +167,8 @@ export function AppProvider({ children }) {
       jobProgress, setJobProgress,
       jobResults, setJobResults,
       recentJobs, dashStats, loadingDash, refreshDashboard,
-      toasts, toast, removeToast, activities,
-      // Auth modal
+      toasts, toast, removeToast, activities, isNetworkBusy,
       authModalOpen, authModalMode, openAuthModal, closeAuthModal, authPendingAction,
-      // Backend status & cold start
       backendStatus, wakeSeconds, retryBackendConnection: checkHealth, BASE_URL,
     }}>
       {children}
