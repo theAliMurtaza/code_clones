@@ -55,7 +55,7 @@ class ZeroTests(unittest.TestCase):
 
     def test_payload_and_prediction_batch_limits(self):
         with self.assertRaises(gr.Error):
-            self.endpoints['embed']({'fragments':[{'code':'x','language':'python'}]*9},self.request)
+            self.endpoints['embed']({'fragments':[{'code':'x','language':'python'}]*17},self.request)
         p={'a':{'code':'x','language':'python'},'b':{'code':'y','language':'java'}}
         self.assertEqual(self.endpoints['predict']({'pairs':[p]},self.request)['scores'],[.95])
         with self.assertRaises(gr.Error):
@@ -93,7 +93,7 @@ class ZeroTests(unittest.TestCase):
             engine=GradioSemanticEngine()
             self.assertEqual(engine.embed_batch(['x']*9,['python']*9).shape,(9,768))
             self.assertEqual(engine.predict_batch([('x','python','y','java')]*5),[.95]*5)
-            self.assertEqual(self.gpu_calls,4)
+            self.assertEqual(self.gpu_calls,3)
 
     def test_failure_is_explicit_and_does_not_leak_credentials(self):
         with patch.multiple(get_settings(),SEMANTIC_API_URL='https://example-clone.hf.space',SEMANTIC_API_KEY=KEY), \

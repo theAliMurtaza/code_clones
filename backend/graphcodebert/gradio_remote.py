@@ -7,6 +7,10 @@ from graphcodebert.remote import RemoteSemanticEngine
 
 
 class GradioSemanticEngine(RemoteSemanticEngine):
+    # Each Gradio call reserves a ZeroGPU queue slot.  The Space validates this
+    # limit and the model then uses its own smaller BATCH_SIZE internally.
+    embedding_request_size = 16
+
     def _request(self, method, path, payload=None):
         settings = get_settings()
         parsed = urlsplit(self.url)

@@ -19,7 +19,10 @@ class FragmentInput(BaseModel):
 
 
 class EmbeddingInput(BaseModel):
-    fragments: list[FragmentInput] = Field(min_length=1, max_length=8)
+    # The ZeroGPU client sends up to 16 fragments per queued GPU reservation.
+    # GraphCodeBERT still splits this internally according to BATCH_SIZE, so
+    # this reduces queue round-trips without increasing tensor memory pressure.
+    fragments: list[FragmentInput] = Field(min_length=1, max_length=16)
 
 
 class PairInput(BaseModel):

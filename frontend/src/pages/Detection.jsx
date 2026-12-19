@@ -26,11 +26,16 @@ const DESCRIPTIONS = {
 export default function Detection() {
   const { currentJobId, jobProgress, setJobProgress, setJobResults, setPage, toast, getToken } = useApp()
   const [seconds, setSeconds] = useState(0)
+  // Polling can first observe a job at "structural" because extraction and
+  // tokenization are fast.  Advance the display one stage at a time so the
+  // user sees the actual processing flow rather than a visual jump.
+  const [displayStage, setDisplayStage] = useState('queued')
 
   useEffect(() => {
     if (!currentJobId) { setPage('upload'); return }
     let finished = false
     setSeconds(0)
+    setDisplayStage('queued')
     const started = Date.now()
     const timer = setInterval(() => {
       if (!finished) setSeconds(Math.floor((Date.now() - started) / 1000))
@@ -54,7 +59,23 @@ export default function Detection() {
   const status = jobProgress?.status || 'queued'
   const isDone = status === 'done'
   const progress = jobProgress?.analysis_info?.progress
-  const stage = isDone ? 'complete' : status === 'queued' ? 'queued' : progress?.stage
+  const reportedStage = isDone ? 'complete' : status === 'queued' ? 'queued' : (progress?.stage || 'queued')
+  const reportedIndex = STEPS.findIndex(([key]) => key === reportedStage)
+  const displayedIndex = STEPS.findIndex(([key]) => key === displayStage)
+
+  useEffect(() => {
+    if (isDone) {
+      setDisplayStage('complete')
+      return undefined
+    }
+    if (reportedIndex <= displayedIndex || reportedIndex < 0) return undefined
+    const timer = setTimeout(() => {
+      setDisplayStage(STEPS[displayedIndex + 1][0])
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [isDone, reportedIndex, displayedIndex])
+
+  const stage = isDone ? 'complete' : displayStage
   const stepIdx = STEPS.findIndex(([key]) => key === stage)
   const skipped = progress?.skipped_stages || []
   const pct = stepIdx < 0 ? 0 : (stepIdx / (STEPS.length - 1)) * 100

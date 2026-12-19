@@ -11,6 +11,8 @@ from graphcodebert.training_artifact import SUPPORTED_LANGUAGE_PAIRS
 class RemoteSemanticEngine:
     supports_semantics = True
     is_lightweight = False
+    # Standard HTTP model servers retain their conservative protocol limit.
+    embedding_request_size = 8
 
     def __init__(self):
         settings = get_settings()
@@ -76,9 +78,10 @@ class RemoteSemanticEngine:
         if len(codes) != len(langs):
             raise ValueError("Each fragment must have a language")
         vectors = []
-        for start in range(0, len(codes), 8):
+        for start in range(0, len(codes), self.embedding_request_size):
             fragments = [{"code": c, "language": l}
-                         for c, l in zip(codes[start:start + 8], langs[start:start + 8])]
+                         for c, l in zip(codes[start:start + self.embedding_request_size],
+                                         langs[start:start + self.embedding_request_size])]
             data = self._infer("/embed", {"fragments": fragments})
             try:
                 batch = np.asarray(data.get("vectors"), dtype=np.float32)
