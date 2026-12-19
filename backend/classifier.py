@@ -21,6 +21,7 @@ import keyword
 import tokenize
 import textwrap
 import logging
+from collections import Counter
 from dataclasses import dataclass
 from typing import Optional
 
@@ -150,6 +151,44 @@ def near_miss_tokens(tokens, parameterized):
             for original, normalized in zip(tokens, parameterized)]
 
 
+_NEAR_MISS_DELIMITERS = frozenset({'(', ')', '{', '}', ':', ',', ';', 'INDENT', 'DEDENT', 'NEWLINE'})
+
+
+def _near_miss_weight(token: str) -> float:
+    """Return the same structural weight used by Type-3 scoring."""
+    return 0.1 if token in _NEAR_MISS_DELIMITERS else 0.5 if token.startswith('ID_') else 1.0
+
+
+def near_miss_profile(tokens: list[str]) -> tuple[Counter, float]:
+    """Compact, reusable Type-3 profile for a fragment.
+
+    The ordered matcher is deliberately not used here.  This profile gives a
+    cheap *upper bound* on the eventual ordered score and lets the detector
+    avoid running an O(n²) matcher for pairs that cannot meet the threshold.
+    """
+    counts = Counter(tokens)
+    return counts, sum(_near_miss_weight(token) * count for token, count in counts.items())
+
+
+def near_miss_upper_bound(a_profile: tuple[Counter, float],
+                          b_profile: tuple[Counter, float]) -> float:
+    """Maximum possible Type-3 score before token order is considered.
+
+    Ordered matching cannot consume more occurrences of a token than either
+    side contains.  Therefore this multiset overlap is a true upper bound on
+    :func:`near_miss_similarity`, not a heuristic filter: a pair rejected here
+    could not have qualified as Type-3 under the existing scoring rule.
+    """
+    a_counts, a_total = a_profile
+    b_counts, b_total = b_profile
+    total = a_total + b_total
+    if not total:
+        return 0.0
+    shared = sum(_near_miss_weight(token) * min(count, b_counts.get(token, 0))
+                 for token, count in a_counts.items())
+    return 2 * shared / total
+
+
 def near_miss_similarity(a, b):
     """Weighted token overlap: delimiters must not dominate algorithm content.
 
@@ -157,15 +196,12 @@ def near_miss_similarity(a, b):
     control keywords and literal values retain full weight. This is a structural
     heuristic, not a calibrated probability or semantic equivalence check.
     """
-    delimiters = {'(', ')', '{', '}', ':', ',', ';', 'INDENT', 'DEDENT', 'NEWLINE'}
-    def weight(token):
-        return 0.1 if token in delimiters else 0.5 if token.startswith('ID_') else 1.0
-    total = sum(map(weight, a)) + sum(map(weight, b))
+    total = sum(map(_near_miss_weight, a)) + sum(map(_near_miss_weight, b))
     if not total:
         return 0.0
     # SequenceMatcher tie-breaking can be asymmetric; use the conservative result.
     def matched(x, y):
-        return sum(sum(map(weight, x[i:i + size]))
+        return sum(sum(map(_near_miss_weight, x[i:i + size]))
                    for i, _, size in difflib.SequenceMatcher(None, x, y, autojunk=False).get_matching_blocks())
     return 2 * min(matched(a, b), matched(b, a)) / total
 

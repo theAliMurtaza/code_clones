@@ -10,7 +10,8 @@ import numpy as np
 from config import get_settings
 from fragmenter import Fragment, extract_fragments
 from classifier import (code_tokens, parameterize_tokens, _clone_description,
-                        near_miss_tokens, near_miss_similarity)
+                        near_miss_tokens, near_miss_profile, near_miss_upper_bound,
+                        near_miss_similarity)
 from behavior_check import probe, compare_probes
 from difflib import SequenceMatcher
 from itertools import combinations
@@ -134,20 +135,27 @@ def run_detection(files: list, threshold: float = None, engine=None, on_progress
     progress("structural")
     parameterized = [parameterize_tokens(f.code, f.language) for f in fragments]
     substantive = [near_miss_tokens(t, p) for t, p in zip(tokens, parameterized)]
+    # Reuse a compact token multiset per fragment.  Most pairs in a real project
+    # share too little structure to be Type-3; their upper bound can be checked
+    # in linear time without invoking SequenceMatcher's costly ordered search.
+    structural_profiles = [near_miss_profile(values) for values in substantive]
     scored, pending_semantic, semantic_evidence = {}, [], {}
     for i, j in candidates:
         a, b = fragments[i], fragments[j]
-        tok = SequenceMatcher(None, tokens[i], tokens[j], autojunk=False).ratio()
-        ctype, score = None, near_miss_similarity(substantive[i], substantive[j])
+        ctype, score = None, 0.0
         if a.language == b.language:
             if tokens[i] == tokens[j]:
                 ctype, score = "Type-1", 1.0
             elif parameterized[i] == parameterized[j]:
                 ctype, score = "Type-2", 1.0
-            elif score >= max(threshold, 0.75):
-                ctype = "Type-3"
+            # This is a safe reject, rather than a lexical cutoff: the full
+            # ordered Type-3 score cannot exceed the multiset upper bound.
+            elif near_miss_upper_bound(structural_profiles[i], structural_profiles[j]) >= max(threshold, 0.75):
+                score = near_miss_similarity(substantive[i], substantive[j])
+                if score >= max(threshold, 0.75):
+                    ctype = "Type-3"
         if ctype and score >= threshold:
-            scored[(i, j)] = (ctype, score, tok)
+            scored[(i, j)] = (ctype, score)
         # Do not invoke the model for already-established Types 1–3. C copied
         # code therefore works even while the optional semantic server is down.
         if ctype is None and (_base_semantic_pair(a, b)
@@ -249,13 +257,16 @@ def run_detection(files: list, threshold: float = None, engine=None, on_progress
                     result.behavioral_consistent += 1
                 else:
                     result.classifier_supported += 1
-                tok = SequenceMatcher(None, tokens[i], tokens[j], autojunk=False).ratio()
-                scored[(i, j)] = ("Type-4", float(prob), tok)
+                scored[(i, j)] = ("Type-4", float(prob))
                 semantic_evidence[(i, j)] = evidence
 
     progress("preparing")
-    for (i, j), (ctype, score, tok) in scored.items():
+    for (i, j), (ctype, score) in scored.items():
         a, b = fragments[i], fragments[j]
+        # Raw token similarity is presentation data.  Calculate it only for
+        # accepted results, not for every unrelated project pair.
+        tok = 1.0 if ctype == "Type-1" else SequenceMatcher(
+            None, tokens[i], tokens[j], autojunk=False).ratio()
         cross = a.language != b.language
         description = _clone_description(ctype, cross)
         if ctype == "Type-4":

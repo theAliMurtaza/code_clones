@@ -9,7 +9,9 @@ from unittest.mock import patch, Mock
 import numpy as np
 
 from behavior_check import probe, compare_probes
-from classifier import near_miss_similarity
+from classifier import (code_tokens, near_miss_tokens, near_miss_profile,
+                        near_miss_similarity, near_miss_upper_bound,
+                        parameterize_tokens)
 from detector import UploadedFile, run_detection
 from graphcodebert.parser.utils import index_to_code_token
 
@@ -78,6 +80,16 @@ class HighScoreEngine:
 
 
 class QualityTests(unittest.TestCase):
+    def test_type3_fast_upper_bound_never_rejects_a_qualifying_score(self):
+        """The large-project optimization must preserve Type-3 recall."""
+        for left, right in ((TOTAL, SUM), (FACTORIAL, RECURSIVE), (MAXIMUM, FILTER_EVEN)):
+            def structural(code):
+                raw = code_tokens(code)
+                return near_miss_tokens(raw, parameterize_tokens(code))
+            a, b = structural(left), structural(right)
+            upper = near_miss_upper_bound(near_miss_profile(a), near_miss_profile(b))
+            self.assertGreaterEqual(upper + 1e-12, near_miss_similarity(a, b))
+
     def test_reported_false_positives_rejected_in_all_upload_layouts(self):
         for a, b in [(FREQUENCY, SUM), (TOTAL, FACTORIAL), *SCREENSHOT_PAIRS]:
             layouts = [[UploadedFile('single.py', a + '\n\n' + b)],
