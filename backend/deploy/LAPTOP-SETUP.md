@@ -27,7 +27,9 @@ base-model embeddings. A similarity score of 100% is not an accuracy measurement
 or proof that two programs behave identically. False positives and missed clones
 remain possible. Functions/methods and source blocks are compared, not every
 possible substring. Long regions are chunked, and model token limits still apply.
-The current job limit is 200 extracted fragments; larger jobs fail explicitly.
+The default job limit is 1,000 extracted fragments. Larger jobs fail explicitly
+so a single analysis cannot exhaust the shared worker. On a constrained model
+host, set `MAX_FRAGMENTS_PER_JOB=500` on the application service instead.
 
 Use `examples/all-types-demo` for single-file, multiple-file and nested-folder
 checks. These are regression examples, not a representative accuracy benchmark.

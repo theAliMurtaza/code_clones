@@ -398,7 +398,7 @@ Set backend environment variables individually, without surrounding quotes:
 | `SEMANTIC_API_TIMEOUT` | `180` |
 | `DEFAULT_THRESHOLD` | `0.50` for the included demonstration |
 | `TYPE4_EMBEDDING_SIM` | `0.85` |
-| `MAX_FRAGMENTS_PER_JOB` | `80` to start with modest jobs |
+| `MAX_FRAGMENTS_PER_JOB` | `1000` for real project folders; use `500` only on a constrained host if jobs time out |
 | `DEBUG` | `false` |
 
 For a new app without a signing key, generate a strong `SECRET_KEY` separately from the

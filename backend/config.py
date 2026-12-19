@@ -71,7 +71,11 @@ class Settings(BaseSettings):
 
     # ── File handling ─────────────────────────────────────────────────
     MAX_FILE_SIZE_MB:      int = 10
-    MAX_FRAGMENTS_PER_JOB: int = 200
+    # Real repositories commonly contain several hundred functions/methods.
+    # Comparison remains quadratic, so 1,000 is a practical upper budget for
+    # the queued worker and remote embedding mode—not an interactive request.
+    # Operators can lower this on very small hosts through the environment.
+    MAX_FRAGMENTS_PER_JOB: int = 1000
     MAX_REPO_ARCHIVE_MB:   int = 50
     MAX_REPO_FILES:        int = 300
     # C and headers cover Linux-kernel style source automatically. There is no
