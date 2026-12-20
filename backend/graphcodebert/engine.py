@@ -186,24 +186,26 @@ class GraphCodeBERTEngine:
 
     def _load_parsers(self):
         try:
+            import importlib
             from tree_sitter import Language, Parser as TSParser
-            import tree_sitter_python as tsp
-            import tree_sitter_java   as tsj
-            import tree_sitter_c      as tsc
 
             sys.path.insert(0, str(_HERE))
             from parser.DFG import DFG_python, DFG_java
 
-            for lang_name, lang_module, dfg_fn in [
-                ("python", tsp, DFG_python),
-                ("java",   tsj, DFG_java),
+            # Load each grammar independently. C support is optional, and a
+            # missing/unsupported C wheel must never take Python or Java
+            # semantic analysis offline.
+            for lang_name, module_name, dfg_fn in [
+                ("python", "tree_sitter_python", DFG_python),
+                ("java",   "tree_sitter_java", DFG_java),
                 # GraphCodeBERT has no published C data-flow extractor.  The
                 # tokenizer/tree parser still give a stable code representation
                 # for an explicitly evaluated C:C head, while the empty DFG
                 # avoids fabricating data-flow edges.
-                ("c",      tsc, None),
+                ("c",      "tree_sitter_c", None),
             ]:
                 try:
+                    lang_module = importlib.import_module(module_name)
                     ts_lang = Language(lang_module.language())
                     try:
                         p = TSParser(ts_lang)
