@@ -103,24 +103,24 @@ Uploaded .py / .java files
   Records exact start_line and end_line for every fragment.
         │
         ▼
-  STAGE 1: Fast embedding filter  (graphcodebert/engine.py)
-  GraphCodeBERT CLS token → 768-dim vector per fragment.
-  FAISS inner-product index finds candidate pairs with cosine ≥ 0.55.
-  Cuts n² search space to a small candidate set (O(n log n)).
+  STAGE 1: Structural classification  (detector.py)
+  Exact tokens, parameterized identifiers and ordered near-miss structure
+  classify Type-1, Type-2 and Type-3 pairs.
+  A multiset upper bound avoids expensive matching for pairs that cannot qualify.
         │
         ▼
-  STAGE 2: Pairwise binary classifier  (graphcodebert/engine.py)
-  Both fragments fed through GraphCodeBERT Data Flow Graph encoder.
-  Model outputs P(clone) ∈ [0, 1].
-  Only pairs with P ≥ threshold (default 0.75) are flagged.
+  STAGE 2: Optional semantic analysis  (graphcodebert/engine.py)
+  GraphCodeBERT embeds only the remaining Python/Java candidate fragments.
+  A validated trained head may score only its evaluated language pairs;
+  otherwise base embeddings require bounded behavioral corroboration.
         │
         ▼
   classifier.py ──────────────────────────────────────────────────────
-  Cosine + token similarity → assigns clone type:
-    Type-1  token_sim ≥ 0.97        (exact / whitespace only)
-    Type-2  P ≥ 0.93 AND tok ≥ 0.82 (renamed identifiers)
-    Type-3  P ≥ 0.84                 (near-miss)
-    Type-4  P ≥ threshold            (semantic equivalence)
+  Structural rules + semantic evidence → assigns clone type:
+    Type-1  identical code-token stream
+    Type-2  identical parameterized token stream
+    Type-3  high weighted ordered structural similarity
+    Type-4  candidate with behavioral evidence or evaluated classifier support
         │
         ▼
   Results: ClonePair records with clone_lines_a / clone_lines_b arrays
@@ -194,9 +194,9 @@ bash build.sh
 |-----------|--------------------------------------------------------------|
 | NFR-01-01 | Background tasks + Celery; 2-hour task soft limit           |
 | NFR-01-02 | GraphCodeBERT batch embedding (BATCH_SIZE in .env)          |
-| NFR-01-03 | FAISS inner-product index for Stage-1 (sub-linear)          |
-| NFR-02-01 | GraphCodeBERT: P=0.89 R=0.93 F1=0.91 on BigCloneBench      |
-| NFR-02-02 | Deterministic: Redis embedding cache + fixed model weights  |
+| NFR-01-03 | Large jobs use bounded fragment limits and structural prefiltering |
+| NFR-02-01 | Precision/recall/F1 are reported only from a held-out labelled evaluation |
+| NFR-02-02 | Fixed model artifact + threshold metadata required for classifier mode |
 | NFR-03-01 | HTTPS via Nginx; DB at rest via AWS RDS encryption          |
 | NFR-03-02 | DELETE /api/jobs/{id} removes all code + embeddings         |
 | NFR-03-03 | JWT + per-user DB isolation on every query                  |

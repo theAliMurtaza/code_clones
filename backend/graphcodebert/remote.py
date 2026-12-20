@@ -12,7 +12,7 @@ class RemoteSemanticEngine:
     supports_semantics = True
     is_lightweight = False
     # Standard HTTP model servers retain their conservative protocol limit.
-    embedding_request_size = 8
+    preferred_embedding_request_size = 8
 
     def __init__(self):
         settings = get_settings()
@@ -27,6 +27,9 @@ class RemoteSemanticEngine:
             raise ValueError("SEMANTIC_API_KEY is required for remote inference")
         self.headers = {"Authorization": f"Bearer {settings.SEMANTIC_API_KEY}"}
         self.timeout = settings.SEMANTIC_API_TIMEOUT
+        # Remain compatible with already-deployed model services until their
+        # advertised protocol explicitly confirms the larger request size.
+        self.embedding_request_size = 8
         info = self._request("GET", "/info")
         self.mode = info.get("mode")
         if self.mode not in {"embedding", "classifier"}:
@@ -34,6 +37,10 @@ class RemoteSemanticEngine:
         self.is_fine_tuned = self.mode == "classifier"
         self.classifier_threshold = info.get('classifier_threshold')
         self.validated_language_pairs = info.get('validated_language_pairs', [])
+        advertised_batch = info.get('max_embedding_batch')
+        if type(advertised_batch) is int and 1 <= advertised_batch <= 64:
+            self.embedding_request_size = min(self.preferred_embedding_request_size,
+                                              advertised_batch)
         if (self.classifier_threshold is not None and
                 (type(self.classifier_threshold) not in (float, int)
                  or not 0 < self.classifier_threshold <= 1)):

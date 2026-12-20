@@ -331,19 +331,56 @@ class GraphCodeBERTEngine:
                     mask[i + node_idx, j] = True
         return mask
 
+    def _encodings_for_fragment(self, code: str, lang: str) -> list[tuple[dict, int]]:
+        """Encode all source from an overlength region without truncating it.
+
+        GraphCodeBERT has a hard input budget.  A source fragment may be short
+        in lines yet exceed that budget because identifiers, literals and data
+        flow expand into BPE tokens.  Split at source-line boundaries until each
+        segment fits, embed every segment, then pool the segment vectors for the
+        original region.  This preserves every source character while avoiding
+        a misleading silent truncation.
+        """
+        try:
+            return [(self._encode_fragment(code, lang), max(len(code), 1))]
+        except ValueError as exc:
+            if "model tokens" not in str(exc):
+                raise
+            lines = code.splitlines(keepends=True)
+            if len(lines) < 2:
+                raise ValueError(
+                    "A single source line exceeds GraphCodeBERT's model-token limit. "
+                    "Format the line or split the expression before semantic analysis."
+                ) from None
+            midpoint = len(lines) // 2
+            left, right = "".join(lines[:midpoint]), "".join(lines[midpoint:])
+            # Both slices are non-empty because there are at least two lines.
+            return (self._encodings_for_fragment(left, lang)
+                    + self._encodings_for_fragment(right, lang))
+
     # ── Public: Stage-1 embeddings ────────────────────────────────────
     def embed_batch(self, codes: list, langs: list) -> np.ndarray:
         if self._mock or self._lightweight:
             return self._mock_embed(codes)
         import torch
-        vectors = []
+        if len(codes) != len(langs):
+            raise ValueError("Each code fragment must have a language")
+        # Flatten model-sized source segments, remembering which original region
+        # each segment belongs to.  A pooled output is returned for every input
+        # code region, so the external semantic-service protocol is unchanged.
+        encodings, owners, weights = [], [], []
+        for owner, (code, lang) in enumerate(zip(codes, langs)):
+            for enc, weight in self._encodings_for_fragment(code, lang):
+                encodings.append(enc)
+                owners.append(owner)
+                weights.append(weight)
+
+        segment_vectors = []
         batch_size = max(1, min(settings.BATCH_SIZE, 16))
-        for start in range(0, len(codes), batch_size):
-            bc = codes[start: start + batch_size]
-            bl = langs[start: start + batch_size]
+        for start in range(0, len(encodings), batch_size):
+            batch_encodings = encodings[start: start + batch_size]
             all_ids, all_pos, all_masks = [], [], []
-            for code, lang in zip(bc, bl):
-                enc   = self._encode_fragment(code, lang)
+            for enc in batch_encodings:
                 amask = self._build_attn_mask(enc)
                 all_ids.append(enc["input_ids"])
                 all_pos.append(enc["position_idx"])
@@ -367,8 +404,17 @@ class GraphCodeBERTEngine:
                     inputs_embeds=emb, attention_mask=mask_t,
                     position_ids=pos_t, token_type_ids=pos_t.eq(-1).long(),
                 )[0]
-                vectors.append(out[:, 0, :].cpu().numpy())
-        return np.concatenate(vectors, axis=0).astype(np.float32)
+                segment_vectors.append(out[:, 0, :].cpu().numpy())
+
+        raw = np.concatenate(segment_vectors, axis=0).astype(np.float32)
+        pooled = np.zeros((len(codes), raw.shape[1]), dtype=np.float32)
+        totals = np.zeros(len(codes), dtype=np.float32)
+        for vector, owner, weight in zip(raw, owners, weights):
+            pooled[owner] += vector * weight
+            totals[owner] += weight
+        if np.any(totals <= 0):
+            raise RuntimeError("Failed to create a semantic vector for one or more source regions")
+        return pooled / totals[:, None]
 
     # ── Public: Stage-2 pairwise prediction (only when fine-tuned) ───
     def predict_pair(self, code_a, lang_a, code_b, lang_b) -> float:

@@ -24,10 +24,20 @@ select the generated `.vsix` file.
 3. Run **CloneScope: Analyze Active File** or **CloneScope: Analyze Workspace**.
 4. Select a result under the Explorer's **CloneScope** view to open its source
    region. Informational diagnostics also mark both regions.
+5. Run **CloneScope: Preview Refactor for Latest Analysis** to choose any
+   reviewed Type-4 candidates and open safe generated previews. Original files
+   are never changed by this command.
+6. Run **CloneScope: Download Improved Code Package** to save the reviewed ZIP,
+   including a machine-readable refactor report. Run the project tests before
+   replacing source files with the package.
 
 Workspace scans automatically include `.py`, `.java`, `.c`, and `.h` files and
 ignore common generated/dependency folders. Linux C/header support needs no
 separate extension setting.
+
+The current automatic rewrite engine is intentionally limited to safe Python
+cases. Java/C and cross-file changes are retained in the review report rather
+than overwritten by the extension.
 
 ## Publishing later
 

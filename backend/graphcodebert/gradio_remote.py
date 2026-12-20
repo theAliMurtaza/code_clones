@@ -1,6 +1,7 @@
 """Queued Gradio transport for ZeroGPU; reuse all semantic response validation."""
 from concurrent.futures import TimeoutError
 import re
+import time
 from urllib.parse import urlsplit
 from config import get_settings
 from graphcodebert.remote import RemoteSemanticEngine
@@ -9,7 +10,7 @@ from graphcodebert.remote import RemoteSemanticEngine
 class GradioSemanticEngine(RemoteSemanticEngine):
     # Each Gradio call reserves a ZeroGPU queue slot.  The Space validates this
     # limit and the model then uses its own smaller BATCH_SIZE internally.
-    embedding_request_size = 16
+    preferred_embedding_request_size = 16
 
     def _request(self, method, path, payload=None):
         settings = get_settings()
@@ -34,29 +35,38 @@ class GradioSemanticEngine(RemoteSemanticEngine):
             from gradio_client import Client
         except ImportError:
             raise RuntimeError('Install gradio-client==2.3.0 on the backend for ZeroGPU') from None
-        client, job = None, None
-        try:
-            # Keep the HF Authorization header separate from the model key.
-            # No code, credentials, or remote exception body is printed to logs.
-            client = Client(source, token=settings.HF_TOKEN or False,
-                            headers={'X-Semantic-Api-Key': settings.SEMANTIC_API_KEY},
-                            # Keep SDK worker defaults: one request also needs SSE
-                            # readers and cancellation workers. The Space limits
-                            # actual model concurrency to one.
-                            verbose=False, download_files=False,
-                            analytics_enabled=False, httpx_kwargs={'timeout': self.timeout})
-            job = client.submit(*([] if payload is None else [payload]), api_name=path)
-            data = job.result(timeout=self.timeout)
-            if not isinstance(data, dict) or data.get('protocol') != 1:
-                raise ValueError('Invalid model response')
-            return data
-        except TimeoutError:
-            if job is not None:
-                job.cancel()
+        timed_out = False
+        # A cold ZeroGPU worker can drop a queued request while becoming ready.
+        # Retry it once; quota/authentication errors remain explicit after retry.
+        for attempt in range(2):
+            client, job = None, None
+            try:
+                # Keep the HF Authorization header separate from the model key.
+                # No code, credentials, or remote exception body is printed to logs.
+                client = Client(source, token=settings.HF_TOKEN or False,
+                                headers={'X-Semantic-Api-Key': settings.SEMANTIC_API_KEY},
+                                # Keep SDK worker defaults: one request also needs SSE
+                                # readers and cancellation workers. The Space limits
+                                # actual model concurrency to one.
+                                verbose=False, download_files=False,
+                                analytics_enabled=False, httpx_kwargs={'timeout': self.timeout})
+                job = client.submit(*([] if payload is None else [payload]), api_name=path)
+                data = job.result(timeout=self.timeout)
+                if not isinstance(data, dict) or data.get('protocol') != 1:
+                    raise ValueError('Invalid model response')
+                return data
+            except TimeoutError:
+                timed_out = True
+                if job is not None:
+                    job.cancel()
+            except Exception:
+                timed_out = False
+            finally:
+                if client is not None:
+                    client.close()
+            if attempt == 0:
+                time.sleep(2)
+        if timed_out:
             raise RuntimeError('ZeroGPU queue/inference timed out. Retry when the Space is ready; Type-4 was not completed.') from None
-        except Exception:
-            raise RuntimeError('ZeroGPU request failed. Check Space status/logs, HF_TOKEN, the shared model key, '
-                               'and your daily GPU quota. Type-4 was not completed.') from None
-        finally:
-            if client is not None:
-                client.close()
+        raise RuntimeError('ZeroGPU request failed. Check Space status/logs, HF_TOKEN, the shared model key, '
+                           'and your daily GPU quota. Type-4 was not completed.') from None

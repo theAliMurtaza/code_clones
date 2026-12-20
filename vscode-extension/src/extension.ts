@@ -5,6 +5,7 @@ const EXTENSIONS = new Set([".py", ".java", ".c", ".h"]);
 const IGNORED_GLOB = "**/{.git,node_modules,dist,build,.venv,venv,__pycache__}/**";
 
 type ClonePair = {
+  id?: string;
   file_a: string;
   file_b: string;
   lines_a: [number, number];
@@ -14,7 +15,11 @@ type ClonePair = {
   token_sim?: number;
   description?: string;
 };
-type Job = { status: "queued" | "running" | "done" | "failed"; error?: string; clone_pairs?: ClonePair[]; };
+type Job = { id?: string; status: "queued" | "running" | "done" | "failed"; error?: string; clone_pairs?: ClonePair[]; };
+type RefactorPreview = {
+  files: Array<{ filename: string; content: string }>;
+  report: { automatic_change_count?: number; review_plans?: unknown[] };
+};
 
 class CloneResultItem extends vscode.TreeItem {
   constructor(readonly pair: ClonePair) {
@@ -447,7 +452,94 @@ async function analyze(context: vscode.ExtensionContext, provider: ResultsProvid
     progress.report({ message: "Uploading supported source files…" });
     const jobId = await submit(context, uris);
     progress.report({ message: "Comparing code…" });
-    await publishResults(await waitForJob(context, jobId), provider, diagnostics);
+    const job = await waitForJob(context, jobId);
+    job.id = jobId;
+    latestCompletedJob = job;
+    await publishResults(job, provider, diagnostics);
+  });
+}
+
+let latestCompletedJob: Job | undefined;
+
+function languageFor(filename: string): string {
+  if (filename.endsWith(".py")) { return "python"; }
+  if (filename.endsWith(".java")) { return "java"; }
+  if (filename.endsWith(".c") || filename.endsWith(".h")) { return "c"; }
+  return "plaintext";
+}
+
+function requireCompletedJob(): Job {
+  if (!latestCompletedJob?.id) {
+    throw new Error("Run a CloneScope analysis first, then preview or download its refactor package.");
+  }
+  return latestCompletedJob;
+}
+
+async function chooseType4Approvals(job: Job): Promise<string[]> {
+  const candidates = (job.clone_pairs ?? []).filter(pair => pair.clone_type === "Type-4" && pair.id);
+  if (!candidates.length) { return []; }
+  const selected = await vscode.window.showQuickPick(candidates.map(pair => ({
+    label: `${pair.file_a}:${pair.lines_a[0]} ↔ ${pair.file_b}:${pair.lines_b[0]}`,
+    description: "Type-4 candidate — requires your approval",
+    detail: pair.description ?? "Semantic candidate",
+    picked: false,
+    pair,
+  })), {
+    title: "Approve Type-4 refactor candidates",
+    placeHolder: "Select only candidates you have reviewed. Type-1–3 safe changes are handled automatically.",
+    canPickMany: true,
+    ignoreFocusOut: true,
+  });
+  return selected?.map(item => item.pair.id!).filter(Boolean) ?? [];
+}
+
+async function getRefactorPreview(context: vscode.ExtensionContext, job: Job, approvals: string[]): Promise<RefactorPreview> {
+  const response = await api(context, `/api/jobs/${encodeURIComponent(job.id!)}/refactor-preview`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ approved_type4_ids: approvals }),
+  });
+  return await response.json() as RefactorPreview;
+}
+
+async function previewRefactor(context: vscode.ExtensionContext): Promise<void> {
+  const job = requireCompletedJob();
+  await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "CloneScope: preparing refactor preview" }, async () => {
+    const approvals = await chooseType4Approvals(job);
+    const preview = await getRefactorPreview(context, job, approvals);
+    if (!preview.files.length) {
+      vscode.window.showInformationMessage("CloneScope found no safe automatic rewrite for this analysis. The downloadable package will include a review report.");
+      return;
+    }
+    for (const file of preview.files) {
+      const document = await vscode.workspace.openTextDocument({ content: file.content, language: languageFor(file.filename) });
+      await vscode.window.showTextDocument(document, { preview: true, preserveFocus: true, viewColumn: vscode.ViewColumn.Beside });
+    }
+    vscode.window.showInformationMessage(`Opened ${preview.files.length} generated preview${preview.files.length === 1 ? "" : "s"}. Originals have not been changed.`);
+  });
+}
+
+async function downloadRefactorPackage(context: vscode.ExtensionContext): Promise<void> {
+  const job = requireCompletedJob();
+  await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "CloneScope: building improved-code package" }, async () => {
+    const approvals = await chooseType4Approvals(job);
+    const response = await api(context, `/api/jobs/${encodeURIComponent(job.id!)}/refactor-package`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ approved_type4_ids: approvals }),
+    });
+    const suggested = vscode.workspace.workspaceFolders?.[0]
+      ? vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, "clonescope-improved-code.zip")
+      : undefined;
+    const destination = await vscode.window.showSaveDialog({
+      title: "Save CloneScope improved code package",
+      defaultUri: suggested,
+      filters: { "ZIP archive": ["zip"] },
+      saveLabel: "Save improved code",
+    });
+    if (!destination) { return; }
+    await vscode.workspace.fs.writeFile(destination, new Uint8Array(await response.arrayBuffer()));
+    vscode.window.showInformationMessage(`Saved reviewed CloneScope package to ${destination.fsPath}. Run the project's tests before replacing source files.`);
   });
 }
 
@@ -490,6 +582,8 @@ export function activate(context: vscode.ExtensionContext): void {
       if (files.length > maximum) { throw new Error("Workspace has more supported files than clonescope.maxFiles. Narrow the workspace or raise that setting."); }
       await analyze(context, provider, diagnostics, files);
     })),
+    vscode.commands.registerCommand("clonescope.previewRefactor", run(() => previewRefactor(context))),
+    vscode.commands.registerCommand("clonescope.downloadRefactorPackage", run(() => downloadRefactorPackage(context))),
     vscode.commands.registerCommand("clonescope.showResults", run(async () => { await vscode.commands.executeCommand("workbench.view.explorer"); }))
   );
 }

@@ -23,6 +23,8 @@
       { "command": "clonescope.signOut", "title": "CloneScope: Sign Out" },
       { "command": "clonescope.analyzeActiveFile", "title": "CloneScope: Analyze Active File" },
       { "command": "clonescope.analyzeWorkspace", "title": "CloneScope: Analyze Workspace" },
+      { "command": "clonescope.previewRefactor", "title": "CloneScope: Preview Refactor for Latest Analysis" },
+      { "command": "clonescope.downloadRefactorPackage", "title": "CloneScope: Download Improved Code Package" },
       { "command": "clonescope.showResults", "title": "CloneScope: Show Latest Results" },
       { "command": "clonescope.showOutput", "title": "CloneScope: Show Output Report" }
     ],
@@ -31,7 +33,9 @@
         { "command": "clonescope.analyzeActiveFile", "when": "resourceExtname == .py || resourceExtname == .java || resourceExtname == .c || resourceExtname == .h", "group": "navigation@20" }
       ],
       "explorer/context": [
-        { "command": "clonescope.analyzeWorkspace", "when": "resourceScheme == file", "group": "navigation@20" }
+        { "command": "clonescope.analyzeWorkspace", "when": "resourceScheme == file", "group": "navigation@20" },
+        { "command": "clonescope.previewRefactor", "when": "resourceScheme == file", "group": "navigation@21" },
+        { "command": "clonescope.downloadRefactorPackage", "when": "resourceScheme == file", "group": "navigation@22" }
       ]
     },
     "views": { "explorer": [{ "id": "clonescope.results", "name": "CloneScope" }] },

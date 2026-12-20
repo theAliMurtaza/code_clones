@@ -93,7 +93,10 @@ def create_app(engine_factory=None):
         engine = app.state.engine
         return {"protocol": 1, "mode": "classifier" if engine.is_fine_tuned else "embedding",
                 "classifier_threshold": getattr(engine, 'classifier_threshold', None),
-                "validated_language_pairs": getattr(engine, 'validated_language_pairs', [])}
+                "validated_language_pairs": getattr(engine, 'validated_language_pairs', []),
+                # Lets remote clients use a larger request only after the Space
+                # has deployed support for it. Older Spaces simply omit this.
+                "max_embedding_batch": 16}
 
     @app.get("/health")
     def health():

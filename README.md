@@ -78,7 +78,7 @@ For a single-file and folder demonstration covering all four categories, see
 **View full code** opens the saved source, including for files with no matches.
 Existing analyses must be rerun to use the updated detection logic.
 
-The default limits are 10 MB per source file and 200 extracted fragments per job.
+The default limits are 10 MB per source file and 1,000 extracted fragments per job.
 An oversized or unreadable input fails explicitly rather than producing partial
 results. Configure `MAX_FILE_SIZE_MB` and `MAX_FRAGMENTS_PER_JOB` for your deployment.
 
