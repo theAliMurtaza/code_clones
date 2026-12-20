@@ -19,10 +19,10 @@ class FragmentInput(BaseModel):
 
 
 class EmbeddingInput(BaseModel):
-    # The ZeroGPU client sends up to 16 fragments per queued GPU reservation.
-    # GraphCodeBERT still splits this internally according to BATCH_SIZE, so
-    # this reduces queue round-trips without increasing tensor memory pressure.
-    fragments: list[FragmentInput] = Field(min_length=1, max_length=16)
+    # A reservation is expensive on ZeroGPU. Keep multiple GPU mini-batches in
+    # one request so a repository does not pay queue/setup overhead per 16
+    # fragments. The engine still bounds actual tensor batches with BATCH_SIZE.
+    fragments: list[FragmentInput] = Field(min_length=1, max_length=64)
 
 
 class PairInput(BaseModel):
@@ -96,7 +96,7 @@ def create_app(engine_factory=None):
                 "validated_language_pairs": getattr(engine, 'validated_language_pairs', []),
                 # Lets remote clients use a larger request only after the Space
                 # has deployed support for it. Older Spaces simply omit this.
-                "max_embedding_batch": 16}
+                "max_embedding_batch": 64}
 
     @app.get("/health")
     def health():

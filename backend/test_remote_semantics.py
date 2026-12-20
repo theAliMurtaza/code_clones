@@ -176,7 +176,7 @@ class RemoteTests(unittest.TestCase):
     def test_server_limits_payloads(self):
         headers = {"Authorization": f"Bearer {KEY}"}
         response = self.server.post("/embed", headers=headers,
-                                    json={"fragments": [{"code": "pass", "language": "python"}] * 17})
+                                    json={"fragments": [{"code": "pass", "language": "python"}] * 65})
         self.assertEqual(response.status_code, 422)
         response = self.server.post("/embed", headers=headers, content=b"x" * (2 * 1024 * 1024 + 1))
         self.assertEqual(response.status_code, 413)

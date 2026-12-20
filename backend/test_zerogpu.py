@@ -55,7 +55,7 @@ class ZeroTests(unittest.TestCase):
 
     def test_payload_and_prediction_batch_limits(self):
         with self.assertRaises(gr.Error):
-            self.endpoints['embed']({'fragments':[{'code':'x','language':'python'}]*17},self.request)
+            self.endpoints['embed']({'fragments':[{'code':'x','language':'python'}]*65},self.request)
         p={'a':{'code':'x','language':'python'},'b':{'code':'y','language':'java'}}
         self.assertEqual(self.endpoints['predict']({'pairs':[p]},self.request)['scores'],[.95])
         with self.assertRaises(gr.Error):
