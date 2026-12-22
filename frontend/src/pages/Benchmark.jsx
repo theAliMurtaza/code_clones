@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Database, RefreshCw } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronUp, Database, RefreshCw } from 'lucide-react'
 import { MetricRing, Spinner } from '../components/UI'
 import { useApp } from '../context/AppContext'
 import { api } from '../utils/api'
@@ -12,6 +12,7 @@ export default function Benchmark() {
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [showDetails, setShowDetails] = useState(false)
 
   const load = async () => {
     setLoading(true)
@@ -76,41 +77,54 @@ export default function Benchmark() {
         <div className="card">
           <div className="card-header flex-wrap gap-3">
             <div>
-              <h2 className="card-title">Evaluation runs</h2>
-              <p className="mt-1 text-xs text-t2">Each row is a separately recorded validation or held-out test evaluation.</p>
+              <h2 className="card-title">Evaluation evidence</h2>
+              <p className="mt-1 text-xs text-t2">Validation/test counts and confidence details for the recorded runs.</p>
             </div>
-            {pooled && <span className="text-xs text-t2 font-mono">Pooled: {pooled.examples} labelled pairs</span>}
+            <div className="flex items-center gap-3">
+              {pooled && <span className="text-xs text-t2 font-mono">Pooled: {pooled.examples} labelled pairs</span>}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowDetails(open => !open)}
+                aria-expanded={showDetails}
+                aria-controls="evaluation-details"
+              >
+                {showDetails ? <>Hide evaluation details <ChevronUp size={14} /></> : <>View evaluation details <ChevronDown size={14} /></>}
+              </button>
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1100px] text-[13px]">
-              <thead><tr className="border-b border-b1 bg-bg/60">
-                {['Model / scope', 'Split', 'Pairs', 'TP', 'FP', 'FN', 'TN', 'Precision', 'Recall', 'F1', '95% P lower'].map(h => (
-                  <th key={h} className="text-left px-4 py-3 text-[11px] font-semibold text-t3 uppercase tracking-[.04em]">{h}</th>
-                ))}
-              </tr></thead>
-              <tbody className="divide-y divide-b1/70">
-                {rows.map(({ run, ...evaluation }) => (
-                  <tr key={`${run.id}-${evaluation.split}`} className="hover:bg-bg/80 transition-colors">
-                    <td className="px-4 py-3.5 max-w-[260px]"><div className="font-semibold text-t1 truncate">{run.encoder}</div><div className="text-[11px] text-t3 truncate">{run.language_pairs?.join(', ') || 'Scope not recorded'} · {run.id}</div></td>
-                    <td className="px-4 py-3.5"><span className="badge badge-blue capitalize">{evaluation.split}</span></td>
-                    <td className="px-4 py-3.5 font-mono tabular-nums">{evaluation.examples}</td>
-                    <td className="px-4 py-3.5 font-mono tabular-nums text-emerald">{evaluation.tp}</td>
-                    <td className="px-4 py-3.5 font-mono tabular-nums text-rose-600">{evaluation.fp}</td>
-                    <td className="px-4 py-3.5 font-mono tabular-nums text-rose-600">{evaluation.fn}</td>
-                    <td className="px-4 py-3.5 font-mono tabular-nums">{evaluation.tn}</td>
-                    <td className="px-4 py-3.5 font-mono font-semibold tabular-nums">{pct(evaluation.precision)}</td>
-                    <td className="px-4 py-3.5 font-mono font-semibold tabular-nums">{pct(evaluation.recall)}</td>
-                    <td className="px-4 py-3.5 font-mono font-semibold tabular-nums text-emerald">{pct(evaluation.f1)}</td>
-                    <td className="px-4 py-3.5 font-mono tabular-nums">{pct(evaluation.precision_wilson_lower_95)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="px-5 py-3 border-t border-b1 bg-bg/60 text-xs text-t2 flex items-start gap-2">
-            <CheckCircle2 size={14} className="text-emerald mt-px shrink-0" />
-            <span>These values come from the recorded model artifact. “Experiment time” is end-to-end offline evaluation time, not live API latency.</span>
-          </div>
+          {showDetails && <div id="evaluation-details" className="border-t border-b1">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1100px] text-[13px]">
+                <thead><tr className="border-b border-b1 bg-bg/60">
+                  {['Model / scope', 'Split', 'Pairs', 'TP', 'FP', 'FN', 'TN', 'Precision', 'Recall', 'F1', '95% P lower'].map(h => (
+                    <th key={h} className="text-left px-4 py-3 text-[11px] font-semibold text-t3 uppercase tracking-[.04em]">{h}</th>
+                  ))}
+                </tr></thead>
+                <tbody className="divide-y divide-b1/70">
+                  {rows.map(({ run, ...evaluation }) => (
+                    <tr key={`${run.id}-${evaluation.split}`} className="hover:bg-bg/80 transition-colors">
+                      <td className="px-4 py-3.5 max-w-[260px]"><div className="font-semibold text-t1 truncate">{run.encoder}</div><div className="text-[11px] text-t3 truncate">{run.language_pairs?.join(', ') || 'Scope not recorded'} · {run.id}</div></td>
+                      <td className="px-4 py-3.5"><span className="badge badge-blue capitalize">{evaluation.split}</span></td>
+                      <td className="px-4 py-3.5 font-mono tabular-nums">{evaluation.examples}</td>
+                      <td className="px-4 py-3.5 font-mono tabular-nums text-emerald">{evaluation.tp}</td>
+                      <td className="px-4 py-3.5 font-mono tabular-nums text-rose-600">{evaluation.fp}</td>
+                      <td className="px-4 py-3.5 font-mono tabular-nums text-rose-600">{evaluation.fn}</td>
+                      <td className="px-4 py-3.5 font-mono tabular-nums">{evaluation.tn}</td>
+                      <td className="px-4 py-3.5 font-mono font-semibold tabular-nums">{pct(evaluation.precision)}</td>
+                      <td className="px-4 py-3.5 font-mono font-semibold tabular-nums">{pct(evaluation.recall)}</td>
+                      <td className="px-4 py-3.5 font-mono font-semibold tabular-nums text-emerald">{pct(evaluation.f1)}</td>
+                      <td className="px-4 py-3.5 font-mono tabular-nums">{pct(evaluation.precision_wilson_lower_95)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-5 py-3 border-t border-b1 bg-bg/60 text-xs text-t2 flex items-start gap-2">
+              <CheckCircle2 size={14} className="text-emerald mt-px shrink-0" />
+              <span>These values come from the recorded model artifact. “Experiment time” is end-to-end offline evaluation time, not live API latency.</span>
+            </div>
+          </div>}
         </div>
 
         <div className="card p-5">
