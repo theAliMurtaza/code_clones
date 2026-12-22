@@ -121,3 +121,20 @@ class ClonePair(Base):
     code_b        = Column(Text, nullable=False)
 
     job = relationship("Job", back_populates="clone_pairs")
+
+
+# ── Recorded Evaluation Run (real-time benchmark history) ─────────────
+class EvaluationRun(Base):
+    __tablename__ = "evaluation_runs"
+
+    id                   = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id              = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    name                 = Column(String(255), nullable=False)
+    encoder              = Column(String(255), nullable=False)
+    training_mode        = Column(String(255), nullable=False)
+    language_pairs       = Column(JSON, nullable=False)
+    eligible_for_serving = Column(Boolean, default=False, nullable=False)
+    scope                = Column(Text, nullable=False)
+    experiment_seconds   = Column(Float, nullable=True)
+    evaluations          = Column(JSON, nullable=False)
+    created_at           = Column(DateTime(timezone=True), default=utcnow, index=True)

@@ -27,8 +27,9 @@ BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
 CMPOPS = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt,
           ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
           ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b}
-BUILTINS = {'range', 'len', 'sum', 'sorted', 'min', 'max', 'abs'}
-METHODS = {'append', 'get'}
+BUILTINS = {'range', 'len', 'sum', 'sorted', 'min', 'max', 'abs',
+            'list', 'dict', 'tuple', 'bool', 'int', 'str', 'all', 'any', 'reversed'}
+METHODS = {'append', 'get', 'fromkeys', 'join', 'upper', 'lower', 'index', 'remove'}
 
 
 def bounded(value):
@@ -87,8 +88,6 @@ class Program:
                 raise Unsupported(type(node).__name__)
             if isinstance(node, ast.FunctionDef) and node is not self.fn:
                 raise Unsupported('nested function')
-            # Python determines local bindings before running the body. Do not
-            # accidentally call a builtin when a later assignment shadows it.
             if (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
                     and node.id in BUILTINS | {self.fn.name}):
                 raise Unsupported('shadowed call binding')
@@ -127,8 +126,6 @@ class Program:
                 for target in node.targets:
                     self.assign(target, value, env, depth)
             elif isinstance(node, ast.AugAssign):
-                # Resolve the target once, before evaluating the RHS, just as
-                # Python does. List += and *= must preserve aliases.
                 if isinstance(node.target, ast.Name):
                     container, key = env, node.target.id
                 elif isinstance(node.target, ast.Subscript):
@@ -169,8 +166,6 @@ class Program:
         elif isinstance(target, ast.Subscript):
             container = self.expr(target.value, env, depth)
             if type(container) not in (list, dict):
-                # This sample is outside the function's input domain. Other
-                # list/dict samples can still reveal observable mutations.
                 raise TypeError('input does not support item assignment')
             container[self.expr(target.slice, env, depth)] = bounded(value)
             bounded(container)
@@ -183,11 +178,8 @@ class Program:
             raise Unsupported('target')
 
     def binary(self, op, left, right):
-        # Check before operations that could allocate large objects.
         if isinstance(op, ast.Mod) and isinstance(left, str):
             if '%' not in left and type(right) in (int, float, bool):
-                # E.g. an even-number filter given a string sample. Python
-                # rejects this input; no formatting/allocation is necessary.
                 raise TypeError('not all arguments converted during string formatting')
             raise Unsupported('string formatting')
         if isinstance(op, ast.Pow) and (type(right) not in (int, float) or abs(right) > 16):
@@ -238,8 +230,6 @@ class Program:
             return slice(*(self.expr(v, env, depth) if v else None for v in (node.lower, node.upper, node.step)))
         if isinstance(node, ast.Subscript):
             return self.expr(node.value, env, depth)[self.expr(node.slice, env, depth)]
-        # Generators are deliberately unsupported: materializing them eagerly
-        # would change output types, evaluation order and observable behavior.
         if isinstance(node, ast.ListComp):
             if len(node.generators) != 1 or node.generators[0].is_async:
                 raise Unsupported('comprehension')
@@ -253,11 +243,19 @@ class Program:
             return result
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Attribute):
-                # Explicit dispatch on interpreter-owned primitive containers;
-                # never use getattr or expose arbitrary Python methods/objects.
+                # Support dict.fromkeys(...) explicitly without exposing dict type objects.
+                if (isinstance(node.func.value, ast.Name) and node.func.value.id == 'dict'
+                        and node.func.attr == 'fromkeys'):
+                    if node.func.value.id in env:
+                        raise Unsupported('shadowed call')
+                    args = [self.expr(v, env, depth) for v in node.args]
+                    if len(args) not in (1, 2):
+                        raise TypeError('fromkeys requires one or two arguments')
+                    return bounded(dict.fromkeys(*args))
                 receiver = self.expr(node.func.value, env, depth)
                 args = [self.expr(v, env, depth) for v in node.args]
-                if node.func.attr == 'append':
+                attr = node.func.attr
+                if attr == 'append':
                     if type(receiver) is not list or len(args) != 1:
                         raise TypeError('append requires a list and one value')
                     if len(receiver) >= 64:
@@ -265,10 +263,31 @@ class Program:
                     receiver.append(args[0])
                     bounded(receiver)
                     return None
-                if node.func.attr == 'get':
+                if attr == 'get':
                     if type(receiver) is not dict or len(args) not in (1, 2):
                         raise TypeError('get requires a dict and one or two values')
                     return bounded(receiver.get(*args))
+                if attr == 'join':
+                    if type(receiver) is not str or len(args) != 1:
+                        raise TypeError('join requires a string and one iterable')
+                    return bounded(receiver.join(args[0]))
+                if attr == 'upper':
+                    if type(receiver) is not str or args:
+                        raise TypeError('upper requires a string and no arguments')
+                    return bounded(receiver.upper())
+                if attr == 'lower':
+                    if type(receiver) is not str or args:
+                        raise TypeError('lower requires a string and no arguments')
+                    return bounded(receiver.lower())
+                if attr == 'index':
+                    if type(receiver) not in (list, tuple, str) or len(args) != 1:
+                        raise TypeError('index requires a sequence and one value')
+                    return bounded(receiver.index(args[0]))
+                if attr == 'remove':
+                    if type(receiver) is not list or len(args) != 1:
+                        raise TypeError('remove requires a list and one value')
+                    receiver.remove(args[0])
+                    return None
                 raise Unsupported('method')
             args = [self.expr(v, env, depth) for v in node.args]
             name = node.func.id
@@ -276,8 +295,13 @@ class Program:
                 raise Unsupported('shadowed call')
             if name == self.fn.name:
                 return self.call(args, depth + 1)
-            functions = {'range': range, 'len': len, 'sum': sum, 'sorted': sorted,
-                         'min': min, 'max': max, 'abs': abs}
+            functions = {
+                'range': range, 'len': len, 'sum': sum, 'sorted': sorted,
+                'min': min, 'max': max, 'abs': abs,
+                'list': list, 'dict': dict, 'tuple': tuple, 'bool': bool,
+                'int': int, 'str': str, 'all': all, 'any': any,
+                'reversed': lambda seq: list(reversed(seq)),
+            }
             return bounded(functions[name](*args))
         raise Unsupported('expression')
 
@@ -288,14 +312,21 @@ class Evidence:
     checked: int = 0
     reason: str = ''
     diverse_outputs: int = 0
+    bool_outputs: bool = False
 
 
 def _samples(arity):
     values = [0, 1, 2, 3, 5, 8, -1, -3, [], [0], [1, 2, 2],
-              [-2, 0, 3], [3, 1, 2], [1, 1, 1], '', 'aba', 'abc']
+              [-2, 0, 3], [3, 1, 2], [1, 1, 1], '', 'aba', 'abc', '42']
     if arity == 1:
         return [(v,) for v in values]
-    return list(itertools.product([0, 1, 2, -1, 3], repeat=2))
+    pairs = list(itertools.product([0, 1, 2, -1, 3], repeat=2))
+    pairs.extend([
+        ([1, 2, 3], 2), ([1, 2, 3], 9), ([], 1), ([0, -1, 5], -1),
+        ([2, 2, 3], 2), ([4, 5, 6], 4), ([1, 3, 5], 5), ([7, 8], 0),
+        ('abc', 'b'), ('abc', 'z'),
+    ])
+    return pairs
 
 
 def probe(code):
@@ -332,6 +363,8 @@ def compare_probes(a, b):
             return Evidence('different', count, 'Different outputs for the same bounded test input')
     if not shared and len(a[1]) >= 3 and len(b[1]) >= 3:
         return Evidence('different', 0, 'Disjoint input domains in bounded checks')
-    distinct = len({repr(a[1][key][0]) for key in shared})
+    outputs = [a[1][key][0] for key in shared]
+    distinct = len({repr(val) for val in outputs})
+    all_bool = bool(outputs) and all(type(val) is bool for val in outputs)
     return Evidence('consistent' if len(shared) >= 3 else 'inconclusive', len(shared),
-                    diverse_outputs=distinct)
+                    diverse_outputs=distinct, bool_outputs=all_bool)

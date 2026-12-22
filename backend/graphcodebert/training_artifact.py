@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 
 FORMAT = 'graphcodebert-symmetric-head-v1'
+FORMAT_METRIC_V2 = 'graphcodebert-metric-head-v2'
+SUPPORTED_FORMATS = frozenset({FORMAT, FORMAT_METRIC_V2})
 SUPPORTED_LANGUAGE_PAIRS = frozenset({'java:java', 'python:python', 'java:python', 'c:c'})
 
 
@@ -20,7 +22,8 @@ def load_head_artifact(path):
     import torch
     path = Path(path)
     metadata = json.loads(path.with_suffix('.json').read_text(encoding='utf-8'))
-    if (metadata.get('format') != FORMAT or metadata.get('encoder') != 'microsoft/graphcodebert-base'
+    if (metadata.get('format') not in SUPPORTED_FORMATS
+            or metadata.get('encoder') != 'microsoft/graphcodebert-base'
             or metadata.get('eligible_for_serving') is not True):
         raise ValueError('Checkpoint has not passed the held-out evaluation gate')
     threshold = metadata.get('threshold')

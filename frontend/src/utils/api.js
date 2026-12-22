@@ -137,6 +137,11 @@ export const api = {
   },
   deleteJob: (id, token)    => req(`/api/jobs/${id}`, { method: 'DELETE', silent: true }, token),
   benchmarks:(token)        => req('/api/benchmarks', { silent: true }, token),
+  runBenchmark: (token)     => req('/api/benchmarks/run', {
+    method: 'POST',
+    timeout: 180000,
+    activity: 'Running live model evaluation…',
+  }, token),
   stats:     (token)        => req('/api/stats', { silent: true }, token),
 }
 

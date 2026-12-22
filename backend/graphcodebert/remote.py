@@ -1,4 +1,7 @@
 """Authenticated inference client; never imports torch or substitutes fake vectors."""
+from collections import OrderedDict
+import hashlib
+from threading import Lock
 from urllib.parse import urlsplit
 
 import httpx
@@ -6,6 +9,8 @@ import numpy as np
 
 from config import get_settings
 from graphcodebert.training_artifact import SUPPORTED_LANGUAGE_PAIRS
+
+_REMOTE_CACHE_MAX = 2048
 
 
 class RemoteSemanticEngine:
@@ -27,6 +32,8 @@ class RemoteSemanticEngine:
             raise ValueError("SEMANTIC_API_KEY is required for remote inference")
         self.headers = {"Authorization": f"Bearer {settings.SEMANTIC_API_KEY}"}
         self.timeout = settings.SEMANTIC_API_TIMEOUT
+        self._embed_cache: OrderedDict[tuple[str, str], np.ndarray] = OrderedDict()
+        self._cache_lock = Lock()
         # Remain compatible with already-deployed model services until their
         # advertised protocol explicitly confirms the larger request size.
         self.embedding_request_size = 8
@@ -37,6 +44,7 @@ class RemoteSemanticEngine:
         self.is_fine_tuned = self.mode == "classifier"
         self.classifier_threshold = info.get('classifier_threshold')
         self.validated_language_pairs = info.get('validated_language_pairs', [])
+        self.supports_score_pairs = bool(info.get('supports_score_pairs', False))
         advertised_batch = info.get('max_embedding_batch')
         if type(advertised_batch) is int and 1 <= advertised_batch <= 64:
             self.embedding_request_size = min(self.preferred_embedding_request_size,
@@ -84,11 +92,32 @@ class RemoteSemanticEngine:
     def embed_batch(self, codes, langs):
         if len(codes) != len(langs):
             raise ValueError("Each fragment must have a language")
-        vectors = []
-        for start in range(0, len(codes), self.embedding_request_size):
-            fragments = [{"code": c, "language": l}
-                         for c, l in zip(codes[start:start + self.embedding_request_size],
-                                         langs[start:start + self.embedding_request_size])]
+        if not codes:
+            return np.zeros((0, 768), dtype=np.float32)
+
+        # Deduplicate identical fragments within a request and reuse cached vectors
+        # so repeat functions never pay extra remote/GPU calls.
+        keys = [(lang, hashlib.sha256(code.encode("utf-8", errors="replace")).hexdigest())
+                for code, lang in zip(codes, langs)]
+        missing: list[tuple[tuple[str, str], str, str]] = []
+        seen_missing = set()
+        resolved: dict[tuple[str, str], np.ndarray] = {}
+
+        with self._cache_lock:
+            for key, code, lang in zip(keys, codes, langs):
+                if key in resolved or key in seen_missing:
+                    continue
+                hit = self._embed_cache.get(key)
+                if hit is not None:
+                    self._embed_cache.move_to_end(key)
+                    resolved[key] = hit
+                else:
+                    seen_missing.add(key)
+                    missing.append((key, code, lang))
+
+        for start in range(0, len(missing), self.embedding_request_size):
+            chunk = missing[start:start + self.embedding_request_size]
+            fragments = [{"code": c, "language": l} for _, c, l in chunk]
             data = self._infer("/embed", {"fragments": fragments})
             try:
                 batch = np.asarray(data.get("vectors"), dtype=np.float32)
@@ -98,10 +127,60 @@ class RemoteSemanticEngine:
                 valid = False
             if not valid:
                 raise RuntimeError("Remote model returned invalid embeddings")
-            vectors.extend(batch)
-        return np.asarray(vectors, dtype=np.float32).reshape(-1, 768)
+            with self._cache_lock:
+                for (key, _, _), vec in zip(chunk, batch):
+                    resolved[key] = vec
+                    self._embed_cache[key] = vec
+                    self._embed_cache.move_to_end(key)
+                    while len(self._embed_cache) > _REMOTE_CACHE_MAX:
+                        self._embed_cache.popitem(last=False)
+
+        return np.asarray([resolved[key] for key in keys], dtype=np.float32).reshape(-1, 768)
+
+    def score_fragment_pairs(self, codes, langs, pair_indices):
+        if len(codes) != len(langs):
+            raise ValueError("Each fragment must have a language")
+        if not pair_indices:
+            return []
+        if (self.supports_score_pairs
+                and len(codes) <= self.embedding_request_size
+                and len(pair_indices) <= 2048):
+            fragments = [{"code": c, "language": l} for c, l in zip(codes, langs)]
+            pairs_payload = [[int(i), int(j)] for i, j in pair_indices]
+            data = self._infer("/score_pairs", {"fragments": fragments, "pairs": pairs_payload})
+            try:
+                values = np.asarray(data.get("scores"), dtype=float)
+                lower = 0 if self.is_fine_tuned else -1
+                valid = (values.shape == (len(pair_indices),) and np.all(np.isfinite(values))
+                         and np.all((values >= lower) & (values <= 1)))
+            except (TypeError, ValueError):
+                valid = False
+            if not valid:
+                raise RuntimeError("Remote model returned invalid scores")
+            return values.tolist()
+        return self.predict_batch([(codes[i], langs[i], codes[j], langs[j]) for i, j in pair_indices])
 
     def predict_batch(self, pairs):
+        if not pairs:
+            return []
+        if self.supports_score_pairs:
+            unique_index = {}
+            codes, langs, pair_indices = [], [], []
+            for a, la, b, lb in pairs:
+                ka = (a, la)
+                if ka not in unique_index:
+                    unique_index[ka] = len(codes)
+                    codes.append(a)
+                    langs.append(la)
+                kb = (b, lb)
+                if kb not in unique_index:
+                    unique_index[kb] = len(codes)
+                    codes.append(b)
+                    langs.append(lb)
+                pair_indices.append((unique_index[ka], unique_index[kb]))
+            if len(codes) <= self.embedding_request_size and len(pair_indices) <= 2048:
+                return self.score_fragment_pairs(codes, langs, pair_indices)
+
         scores = []
         for start in range(0, len(pairs), 4):
             batch = [{"a": {"code": a, "language": la}, "b": {"code": b, "language": lb}}

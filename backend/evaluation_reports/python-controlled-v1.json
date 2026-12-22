@@ -6,13 +6,13 @@
   "threshold_selection": "production detector threshold; no threshold tuning on this suite",
   "validation": {
     "tp": 5,
-    "fp": 2,
+    "fp": 0,
     "fn": 0,
-    "tn": 3,
-    "precision": 0.7142857142857143,
+    "tn": 5,
+    "precision": 1.0,
     "recall": 1.0,
-    "f1": 0.8333333333333333,
-    "precision_wilson_lower_95": 0.35892909014821267,
+    "f1": 1.0,
+    "precision_wilson_lower_95": 0.565508505247919,
     "examples": 10,
     "detected_types": [
       "Type-2",
@@ -22,35 +22,35 @@
       "Type-4",
       null,
       null,
-      "Type-3",
       null,
-      "Type-3"
+      null,
+      null
     ]
   },
   "test": {
-    "tp": 2,
-    "fp": 3,
-    "fn": 3,
-    "tn": 2,
-    "precision": 0.4,
-    "recall": 0.4,
-    "f1": 0.4000000000000001,
-    "precision_wilson_lower_95": 0.11761823115925325,
+    "tp": 4,
+    "fp": 2,
+    "fn": 1,
+    "tn": 3,
+    "precision": 0.6666666666666666,
+    "recall": 0.8,
+    "f1": 0.7272727272727272,
+    "precision_wilson_lower_95": 0.2999883213415286,
     "examples": 10,
     "detected_types": [
       "Type-4",
+      "Type-4",
       null,
-      null,
-      null,
+      "Type-4",
       "Type-3",
       null,
       null,
-      "Type-3",
+      null,
       "Type-3",
       "Type-3"
     ]
   },
-  "elapsed_seconds": 11.706,
+  "elapsed_seconds": 12.513,
   "eligible_for_serving": false,
   "validated_language_pairs": [
     "python:python"

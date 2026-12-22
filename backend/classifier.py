@@ -144,11 +144,31 @@ def parameterized_token_similarity(code_a: str, code_b: str) -> float:
     return difflib.SequenceMatcher(None, pt_a, pt_b).ratio()
 
 
+PYTHON_BUILTINS = frozenset({
+    'abs', 'all', 'any', 'ascii', 'bin', 'bool', 'bytearray', 'bytes', 'callable',
+    'chr', 'dict', 'divmod', 'enumerate', 'filter', 'float', 'format', 'frozenset',
+    'getattr', 'hasattr', 'hash', 'hex', 'int', 'isinstance', 'issubclass', 'iter',
+    'len', 'list', 'map', 'max', 'min', 'next', 'oct', 'ord', 'pow', 'print',
+    'range', 'repr', 'reversed', 'round', 'set', 'slice', 'sorted', 'str', 'sum',
+    'tuple', 'type', 'zip',
+})
+
+
 def near_miss_tokens(tokens, parameterized):
     # Type-2 already handles literal-only changes. For near misses retain literal
-    # values so different accumulator identities (0 vs 1) remain evidence.
-    return [original if normalized == 'LITERAL' else normalized
-            for original, normalized in zip(tokens, parameterized)]
+    # values, standard built-in calls (min/max/sum/len/all/any), and attribute/method
+    # names after '.' (.index vs .remove) so distinct operations do not collide as Type-3.
+    result = []
+    for idx, (original, normalized) in enumerate(zip(tokens, parameterized)):
+        if normalized == 'LITERAL':
+            result.append(original)
+        elif original in PYTHON_BUILTINS:
+            result.append(original)
+        elif idx > 0 and tokens[idx - 1] == '.' and normalized.startswith('ID_'):
+            result.append(original)
+        else:
+            result.append(normalized)
+    return result
 
 
 _NEAR_MISS_DELIMITERS = frozenset({'(', ')', '{', '}', ':', ',', ';', 'INDENT', 'DEDENT', 'NEWLINE'})

@@ -767,9 +767,59 @@ def delete_job(
 # ═══════════════════════════════════════════════════════════════════════
 
 @app.get("/api/benchmarks", tags=["Benchmarks"])
-def benchmark_results(current_user: models.User = Depends(get_current_user)):
-    """Measured offline evaluation results only; never user-upload accuracy."""
-    return load_benchmarks()
+def benchmark_results(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Measured offline and live evaluation results plus real-time workspace telemetry."""
+    return load_benchmarks(db=db, user_id=current_user.id)
+
+
+@app.post("/api/benchmarks/run", tags=["Benchmarks"])
+def run_live_benchmark(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Run a live labelled Python evaluation against the active detector and record it."""
+    import time as _time
+    from evaluate_python_controlled import VALIDATION, TEST, run_split
+    from graphcodebert.engine import get_engine
+
+    started = _time.perf_counter()
+    engine = get_engine()
+    try:
+        valid_metrics = run_split(VALIDATION, engine)
+        test_metrics = run_split(TEST, engine)
+    finally:
+        if hasattr(engine, "close"):
+            engine.close()
+    elapsed = round(_time.perf_counter() - started, 3)
+
+    valid_metrics["split"] = "validation"
+    test_metrics["split"] = "test"
+    mode_label = (
+        "trained_classifier_live"
+        if getattr(engine, "is_fine_tuned", False)
+        else "base_embedding_live"
+        if getattr(engine, "supports_semantics", False)
+        else "structural_live"
+    )
+
+    record = models.EvaluationRun(
+        id=uuid.uuid4(),
+        user_id=current_user.id,
+        name=f"live-python-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}",
+        encoder="microsoft/graphcodebert-base" if getattr(engine, "supports_semantics", False) else "structural-only",
+        training_mode=mode_label,
+        language_pairs=["python:python"],
+        eligible_for_serving=bool(getattr(engine, "is_fine_tuned", False)),
+        scope="Live evaluation executed against the active production detector on labelled held-out Python pairs.",
+        experiment_seconds=elapsed,
+        evaluations=[valid_metrics, test_metrics],
+    )
+    db.add(record)
+    db.commit()
+    return load_benchmarks(db=db, user_id=current_user.id)
 
 @app.get("/api/stats",
          response_model=schemas.DashboardStats,

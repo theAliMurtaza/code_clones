@@ -51,7 +51,7 @@ export default function Detection() {
         toast('Analysis could not finish', err.message, 'error')
         setPage('upload')
       },
-      intervalMs: 2000,
+      intervalMs: 600,
     })
     return () => { cancel(); clearInterval(timer) }
   }, [currentJobId])
@@ -71,7 +71,7 @@ export default function Detection() {
     if (reportedIndex <= displayedIndex || reportedIndex < 0) return undefined
     const timer = setTimeout(() => {
       setDisplayStage(STEPS[displayedIndex + 1][0])
-    }, 500)
+    }, 180)
     return () => clearTimeout(timer)
   }, [isDone, reportedIndex, displayedIndex])
 

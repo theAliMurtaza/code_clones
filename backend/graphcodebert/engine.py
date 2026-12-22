@@ -1,6 +1,8 @@
 """GraphCodeBERT embeddings and optional fine-tuned clone classification."""
 
 from __future__ import annotations
+from collections import OrderedDict
+from threading import Lock
 import os, sys, logging, hashlib, re
 import numpy as np
 from typing import Optional
@@ -17,8 +19,10 @@ MODEL_NAME  = "microsoft/graphcodebert-base"
 CODE_LENGTH = 512
 DFG_LENGTH  = 128
 MAX_SEQ_LEN = CODE_LENGTH + DFG_LENGTH
+_EMBED_CACHE_MAX = 4096
 
 _engine_instance: Optional["GraphCodeBERTEngine"] = None
+
 
 def get_engine() -> "GraphCodeBERTEngine":
     global _engine_instance
@@ -76,18 +80,20 @@ def _is_low_memory_env() -> bool:
 
 class GraphCodeBERTEngine:
     def __init__(self, device: str = "auto", saved_model_path: str = _SAVED_MODEL):
-        self._tokenizer        = None
-        self._clf_model        = None
-        self._parsers          = {}
-        self._device           = None
-        self._mock             = False
-        self._saved_model_path = saved_model_path
-        self._device_pref      = device
-        self._model_loaded     = False
+        self._tokenizer         = None
+        self._clf_model         = None
+        self._parsers           = {}
+        self._device            = None
+        self._mock              = False
+        self._saved_model_path  = saved_model_path
+        self._device_pref       = device
+        self._model_loaded      = False
         self._fine_tuned_loaded = False
         self.classifier_threshold = None
         self.validated_language_pairs = []
-        self._lightweight      = False
+        self._lightweight       = False
+        self._embed_cache: OrderedDict[tuple[str, str], np.ndarray] = OrderedDict()
+        self._cache_lock        = Lock()
         self._load()
 
     # ── Fine-tuned flag ───────────────────────────────────────────────
@@ -158,15 +164,19 @@ class GraphCodeBERTEngine:
             self._model_loaded = True
 
             if os.path.isfile(self._saved_model_path):
-                from graphcodebert.training_artifact import load_head_artifact
+                from graphcodebert.training_artifact import load_head_artifact, FORMAT_METRIC_V2
+                from graphcodebert.model import MetricPairClassificationHead
                 state, metadata = load_head_artifact(self._saved_model_path)
+                if metadata.get('format') == FORMAT_METRIC_V2:
+                    self._clf_model.classifier = MetricPairClassificationHead(config).to(self._device)
                 self._clf_model.classifier.load_state_dict(state, strict=True)
+                self._clf_model.classifier.eval()
                 self.classifier_threshold = metadata['threshold']
                 self.validated_language_pairs = metadata['validated_language_pairs']
                 self._fine_tuned_loaded = True
                 logger.info(
                     f"Fine-tuned weights loaded from {self._saved_model_path}\n"
-                    "   → Validated pairwise head and its validation-selected threshold loaded"
+                    f"   → Format: {metadata.get('format')} | pairs: {self.validated_language_pairs} | threshold: {self.classifier_threshold:.4f}"
                 )
             else:
                 logger.info(
@@ -198,10 +208,6 @@ class GraphCodeBERTEngine:
             for lang_name, module_name, dfg_fn in [
                 ("python", "tree_sitter_python", DFG_python),
                 ("java",   "tree_sitter_java", DFG_java),
-                # GraphCodeBERT has no published C data-flow extractor.  The
-                # tokenizer/tree parser still give a stable code representation
-                # for an explicitly evaluated C:C head, while the empty DFG
-                # avoids fabricating data-flow edges.
                 ("c",      "tree_sitter_c", None),
             ]:
                 try:
@@ -226,6 +232,8 @@ class GraphCodeBERTEngine:
         engine = cls.__new__(cls)
         engine._tokenizer = RobertaTokenizer.from_pretrained(MODEL_NAME, local_files_only=True)
         engine._parsers = {}
+        engine._embed_cache = OrderedDict()
+        engine._cache_lock = Lock()
         engine._load_parsers()
         return engine
 
@@ -265,8 +273,6 @@ class GraphCodeBERTEngine:
             dfg = [d for d in dfg if d[1] in used]
             return code_tokens, dfg
         except Exception as exc:
-            # Retokenizing already-tokenized BPE pieces corrupts the model input.
-            # Report extraction failure rather than returning misleading scores.
             raise RuntimeError(f"Cannot read {lang} code for semantic analysis") from exc
 
     # ── Feature encoding ──────────────────────────────────────────────
@@ -311,10 +317,10 @@ class GraphCodeBERTEngine:
             "dfg_to_dfg":   [x[-1] for x in dfg],
         }
 
-    def _build_attn_mask(self, enc: dict) -> np.ndarray:
-        L        = MAX_SEQ_LEN
-        pos_idx  = enc["position_idx"]
-        input_ids= enc["input_ids"]
+    def _build_attn_mask(self, enc: dict, active_len: int | None = None) -> np.ndarray:
+        L        = MAX_SEQ_LEN if active_len is None else active_len
+        pos_idx  = enc["position_idx"][:L]
+        input_ids= enc["input_ids"][:L]
         mask     = np.zeros((L, L), dtype=bool)
         node_idx = sum(p > 1  for p in pos_idx)
         max_len  = sum(p != 1 for p in pos_idx)
@@ -323,10 +329,12 @@ class GraphCodeBERTEngine:
             if tid in (0, 2):
                 mask[i, :max_len] = True
         for i, (a, b) in enumerate(enc["dfg_to_code"]):
-            if a < node_idx and b < node_idx:
+            if a < node_idx and b < node_idx and i + node_idx < L:
                 mask[i + node_idx, a:b] = True
                 mask[a:b, i + node_idx] = True
         for i, nodes in enumerate(enc["dfg_to_dfg"]):
+            if i + node_idx >= L:
+                break
             for n in nodes:
                 j = n + node_idx
                 if j < L:
@@ -334,15 +342,7 @@ class GraphCodeBERTEngine:
         return mask
 
     def _encodings_for_fragment(self, code: str, lang: str) -> list[tuple[dict, int]]:
-        """Encode all source from an overlength region without truncating it.
-
-        GraphCodeBERT has a hard input budget.  A source fragment may be short
-        in lines yet exceed that budget because identifiers, literals and data
-        flow expand into BPE tokens.  Split at source-line boundaries until each
-        segment fits, embed every segment, then pool the segment vectors for the
-        original region.  This preserves every source character while avoiding
-        a misleading silent truncation.
-        """
+        """Encode all source from an overlength region without truncating it."""
         try:
             return [(self._encode_fragment(code, lang), max(len(code), 1))]
         except ValueError as exc:
@@ -356,9 +356,30 @@ class GraphCodeBERTEngine:
                 ) from None
             midpoint = len(lines) // 2
             left, right = "".join(lines[:midpoint]), "".join(lines[midpoint:])
-            # Both slices are non-empty because there are at least two lines.
             return (self._encodings_for_fragment(left, lang)
                     + self._encodings_for_fragment(right, lang))
+
+    def _cache_get(self, key: tuple[str, str]) -> Optional[np.ndarray]:
+        cache = getattr(self, "_embed_cache", None)
+        lock = getattr(self, "_cache_lock", None)
+        if cache is None or lock is None:
+            return None
+        with lock:
+            vec = cache.get(key)
+            if vec is not None:
+                cache.move_to_end(key)
+            return vec
+
+    def _cache_put(self, key: tuple[str, str], vec: np.ndarray) -> None:
+        cache = getattr(self, "_embed_cache", None)
+        lock = getattr(self, "_cache_lock", None)
+        if cache is None or lock is None:
+            return
+        with lock:
+            cache[key] = vec
+            cache.move_to_end(key)
+            while len(cache) > _EMBED_CACHE_MAX:
+                cache.popitem(last=False)
 
     # ── Public: Stage-1 embeddings ────────────────────────────────────
     def embed_batch(self, codes: list, langs: list) -> np.ndarray:
@@ -367,98 +388,154 @@ class GraphCodeBERTEngine:
         import torch
         if len(codes) != len(langs):
             raise ValueError("Each code fragment must have a language")
-        # Flatten model-sized source segments, remembering which original region
-        # each segment belongs to.  A pooled output is returned for every input
-        # code region, so the external semantic-service protocol is unchanged.
-        encodings, owners, weights = [], [], []
-        for owner, (code, lang) in enumerate(zip(codes, langs)):
-            for enc, weight in self._encodings_for_fragment(code, lang):
-                encodings.append(enc)
-                owners.append(owner)
-                weights.append(weight)
+        if not codes:
+            return np.zeros((0, 768), dtype=np.float32)
 
-        segment_vectors = []
-        batch_size = max(1, min(settings.BATCH_SIZE, 16))
-        for start in range(0, len(encodings), batch_size):
-            batch_encodings = encodings[start: start + batch_size]
-            all_ids, all_pos, all_masks = [], [], []
-            for enc in batch_encodings:
-                amask = self._build_attn_mask(enc)
-                all_ids.append(enc["input_ids"])
-                all_pos.append(enc["position_idx"])
-                all_masks.append(amask)
-            # Remove padding only, never source or DFG tokens. Attention cost is
-            # quadratic; short functions need not pay for 640 padded positions.
-            active = max(sum(p != self._tokenizer.pad_token_id for p in pos) for pos in all_pos)
-            ids_t  = torch.tensor(all_ids, dtype=torch.long)[:, :active].to(self._device)
-            pos_t  = torch.tensor(all_pos, dtype=torch.long)[:, :active].to(self._device)
-            mask_t = torch.tensor(np.array(all_masks), dtype=torch.bool)[:, :active, :active].to(self._device)
-            with torch.no_grad():
-                nodes_mask = pos_t.eq(0)
-                token_mask = pos_t.ge(2)
-                word_emb   = self._clf_model.encoder.roberta.embeddings.word_embeddings(ids_t)
-                n2t_mask   = (nodes_mask[:, :, None] & token_mask[:, None, :] & mask_t)
-                n2t_mask   = n2t_mask.float() / (n2t_mask.float().sum(-1, keepdim=True) + 1e-10)
-                avg_emb    = torch.einsum("abc,acd->abd", n2t_mask, word_emb)
-                emb        = (word_emb * (~nodes_mask)[:, :, None]
-                              + avg_emb * nodes_mask[:, :, None])
-                out        = self._clf_model.encoder.roberta(
-                    inputs_embeds=emb, attention_mask=mask_t,
-                    position_ids=pos_t, token_type_ids=pos_t.eq(-1).long(),
-                )[0]
-                segment_vectors.append(out[:, 0, :].cpu().numpy())
+        # Deduplicate identical fragments and reuse cached CLS vectors.
+        keys = [(lang, hashlib.sha256(code.encode("utf-8", errors="replace")).hexdigest())
+                for code, lang in zip(codes, langs)]
+        unique_missing: dict[tuple[str, str], tuple[str, str]] = {}
+        cached_vectors: dict[tuple[str, str], np.ndarray] = {}
+        for key, code, lang in zip(keys, codes, langs):
+            if key in cached_vectors or key in unique_missing:
+                continue
+            hit = self._cache_get(key)
+            if hit is not None:
+                cached_vectors[key] = hit
+            else:
+                unique_missing[key] = (code, lang)
 
-        raw = np.concatenate(segment_vectors, axis=0).astype(np.float32)
-        pooled = np.zeros((len(codes), raw.shape[1]), dtype=np.float32)
-        totals = np.zeros(len(codes), dtype=np.float32)
-        for vector, owner, weight in zip(raw, owners, weights):
-            pooled[owner] += vector * weight
-            totals[owner] += weight
-        if np.any(totals <= 0):
-            raise RuntimeError("Failed to create a semantic vector for one or more source regions")
-        return pooled / totals[:, None]
+        if unique_missing:
+            missing_keys = list(unique_missing.keys())
+            encodings, owners, weights, active_lens = [], [], [], []
+            pad_id = self._tokenizer.pad_token_id
+            for owner, key in enumerate(missing_keys):
+                code, lang = unique_missing[key]
+                for enc, weight in self._encodings_for_fragment(code, lang):
+                    encodings.append(enc)
+                    owners.append(owner)
+                    weights.append(weight)
+                    active_lens.append(sum(p != pad_id for p in enc["position_idx"]))
 
-    # ── Public: Stage-2 pairwise prediction (only when fine-tuned) ───
+            # Length-sort segments before batching so short functions never pay
+            # quadratic attention cost for a single long fragment in the same batch.
+            order = sorted(range(len(encodings)), key=lambda idx: active_lens[idx])
+            raw_ordered = [None] * len(encodings)
+            is_cuda = str(self._device).startswith("cuda")
+            max_bs = 32 if is_cuda else 16
+            batch_size = max(1, min(settings.BATCH_SIZE, max_bs))
+
+            with torch.inference_mode():
+                for start in range(0, len(order), batch_size):
+                    batch_idxs = order[start: start + batch_size]
+                    active = max(active_lens[idx] for idx in batch_idxs)
+                    all_ids, all_pos, all_masks = [], [], []
+                    for idx in batch_idxs:
+                        enc = encodings[idx]
+                        all_ids.append(enc["input_ids"][:active])
+                        all_pos.append(enc["position_idx"][:active])
+                        all_masks.append(self._build_attn_mask(enc, active_len=active))
+                    ids_t  = torch.tensor(all_ids, dtype=torch.long, device=self._device)
+                    pos_t  = torch.tensor(all_pos, dtype=torch.long, device=self._device)
+                    mask_t = torch.tensor(np.array(all_masks), dtype=torch.bool, device=self._device)
+
+                    if is_cuda:
+                        with torch.amp.autocast("cuda", dtype=torch.float16):
+                            nodes_mask = pos_t.eq(0)
+                            token_mask = pos_t.ge(2)
+                            word_emb   = self._clf_model.encoder.roberta.embeddings.word_embeddings(ids_t)
+                            n2t_mask   = (nodes_mask[:, :, None] & token_mask[:, None, :] & mask_t).float()
+                            n2t_mask   = n2t_mask / (n2t_mask.sum(-1, keepdim=True) + 1e-10)
+                            avg_emb    = torch.einsum("abc,acd->abd", n2t_mask, word_emb.float()).to(word_emb.dtype)
+                            emb        = (word_emb * (~nodes_mask)[:, :, None]
+                                          + avg_emb * nodes_mask[:, :, None])
+                            out        = self._clf_model.encoder.roberta(
+                                inputs_embeds=emb, attention_mask=mask_t,
+                                position_ids=pos_t, token_type_ids=pos_t.eq(-1).long(),
+                            )[0]
+                    else:
+                        nodes_mask = pos_t.eq(0)
+                        token_mask = pos_t.ge(2)
+                        word_emb   = self._clf_model.encoder.roberta.embeddings.word_embeddings(ids_t)
+                        n2t_mask   = (nodes_mask[:, :, None] & token_mask[:, None, :] & mask_t)
+                        n2t_mask   = n2t_mask.float() / (n2t_mask.float().sum(-1, keepdim=True) + 1e-10)
+                        avg_emb    = torch.einsum("abc,acd->abd", n2t_mask, word_emb)
+                        emb        = (word_emb * (~nodes_mask)[:, :, None]
+                                      + avg_emb * nodes_mask[:, :, None])
+                        out        = self._clf_model.encoder.roberta(
+                            inputs_embeds=emb, attention_mask=mask_t,
+                            position_ids=pos_t, token_type_ids=pos_t.eq(-1).long(),
+                        )[0]
+
+                    vecs_np = out[:, 0, :].float().cpu().numpy()
+                    for pos_in_batch, orig_idx in enumerate(batch_idxs):
+                        raw_ordered[orig_idx] = vecs_np[pos_in_batch]
+
+            raw = np.stack(raw_ordered, axis=0).astype(np.float32)
+            pooled = np.zeros((len(missing_keys), raw.shape[1]), dtype=np.float32)
+            totals = np.zeros(len(missing_keys), dtype=np.float32)
+            for vector, owner, weight in zip(raw, owners, weights):
+                pooled[owner] += vector * weight
+                totals[owner] += weight
+            if np.any(totals <= 0):
+                raise RuntimeError("Failed to create a semantic vector for one or more source regions")
+            pooled /= totals[:, None]
+            for key, vec in zip(missing_keys, pooled):
+                cached_vectors[key] = vec
+                self._cache_put(key, vec)
+
+        return np.stack([cached_vectors[key] for key in keys], axis=0).astype(np.float32)
+
+    # ── Public: fast vectorized pair scoring from unique fragments ────
+    def score_fragment_pairs(self, codes: list, langs: list, pair_indices: list) -> list[float]:
+        """Embed each unique fragment once (O(N)) and score all pairs (O(N^2) MLP/cosine)."""
+        if not self.supports_semantics:
+            raise RuntimeError("GraphCodeBERT is unavailable; structural fallback cannot score Type-4 clones")
+        if not pair_indices:
+            return []
+        vectors = self.embed_batch(codes, langs)
+        if not self.is_fine_tuned:
+            norms = np.linalg.norm(vectors, axis=1, keepdims=True) + 1e-9
+            normed = vectors / norms
+            return [float(round(float(np.clip(normed[i] @ normed[j], -1.0, 1.0)), 6))
+                    for i, j in pair_indices]
+        import torch
+        probs: list[float] = []
+        vec_t = torch.tensor(vectors, dtype=torch.float32, device=self._device)
+        with torch.inference_mode():
+            for start in range(0, len(pair_indices), 512):
+                chunk = pair_indices[start: start + 512]
+                idx_a = torch.tensor([i for i, _ in chunk], dtype=torch.long, device=self._device)
+                idx_b = torch.tensor([j for _, j in chunk], dtype=torch.long, device=self._device)
+                logits = self._clf_model.classifier.forward_vectors(vec_t[idx_a], vec_t[idx_b])
+                batch_probs = torch.softmax(logits, dim=-1)[:, 1].cpu().numpy().tolist()
+                probs.extend(float(p) for p in batch_probs)
+        return probs
+
+    # ── Public: Stage-2 pairwise prediction ───────────────────────────
     def predict_pair(self, code_a, lang_a, code_b, lang_b) -> float:
         return self.predict_batch([(code_a, lang_a, code_b, lang_b)])[0]
 
     def predict_batch(self, pairs: list) -> list:
         if not self.supports_semantics:
             raise RuntimeError("GraphCodeBERT is unavailable; structural fallback cannot score Type-4 clones")
-        if not self.is_fine_tuned:
-            # Base-model cosine is an uncalibrated candidate score, not P(clone).
-            ca_list = [p[0] for p in pairs]
-            la_list = [p[1] for p in pairs]
-            cb_list = [p[2] for p in pairs]
-            lb_list = [p[3] for p in pairs]
-            va = self.embed_batch(ca_list, la_list)
-            vb = self.embed_batch(cb_list, lb_list)
-            va_norm = va / (np.linalg.norm(va, axis=1, keepdims=True) + 1e-9)
-            vb_norm = vb / (np.linalg.norm(vb, axis=1, keepdims=True) + 1e-9)
-            sims = np.sum(va_norm * vb_norm, axis=1)
-            return [float(round(s, 6)) for s in sims]
-        import torch
-        probs = []
-        batch_size = max(1, min(settings.BATCH_SIZE, 8))
-        for start in range(0, len(pairs), batch_size):
-            chunk = pairs[start: start + batch_size]
-            ids1, pos1, mask1 = [], [], []
-            ids2, pos2, mask2 = [], [], []
-            for ca, la, cb, lb in chunk:
-                e1 = self._encode_fragment(ca, la)
-                e2 = self._encode_fragment(cb, lb)
-                ids1.append(e1["input_ids"]);   pos1.append(e1["position_idx"])
-                ids2.append(e2["input_ids"]);   pos2.append(e2["position_idx"])
-                mask1.append(self._build_attn_mask(e1))
-                mask2.append(self._build_attn_mask(e2))
-            def t(x, dt): return torch.tensor(np.array(x), dtype=dt).to(self._device)
-            with torch.no_grad():
-                prob = self._clf_model(
-                    t(ids1, torch.long), t(pos1, torch.long), t(mask1, torch.bool),
-                    t(ids2, torch.long), t(pos2, torch.long), t(mask2, torch.bool),
-                )
-            probs.extend(prob[:, 1].cpu().numpy().tolist())
-        return probs
+        if not pairs:
+            return []
+        unique_index: dict[tuple[str, str], int] = {}
+        codes, langs, pair_indices = [], [], []
+        for ca, la, cb, lb in pairs:
+            ka = (ca, la)
+            if ka not in unique_index:
+                unique_index[ka] = len(codes)
+                codes.append(ca)
+                langs.append(la)
+            kb = (cb, lb)
+            if kb not in unique_index:
+                unique_index[kb] = len(codes)
+                codes.append(cb)
+                langs.append(lb)
+            pair_indices.append((unique_index[ka], unique_index[kb]))
+        return self.score_fragment_pairs(codes, langs, pair_indices)
 
     # ── Mock helpers ──────────────────────────────────────────────────
     def _mock_embed(self, codes):

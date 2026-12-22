@@ -1,36 +1,36 @@
 {
-  "format": "clonescope-java-heldout-evaluation-v1",
+  "format": "clonescope-java-heldout-evaluation-v2",
   "encoder": "microsoft/graphcodebert-base",
-  "training_mode": "frozen_encoder_trained_pair_head",
-  "threshold": 0.5230675935745239,
-  "threshold_selection": "maximum validation F1; held-out test was not used for threshold selection",
+  "training_mode": "frozen_encoder_metric_pair_head_java_python",
+  "threshold": 0.9964842796325684,
+  "threshold_selection": "selected on validation split; held-out test split untouched during training and threshold selection",
   "validation": {
-    "tp": 270,
-    "fp": 125,
-    "fn": 214,
-    "tn": 4956,
-    "precision": 0.6835443037974683,
-    "recall": 0.5578512396694215,
-    "f1": 0.614334470989761,
-    "precision_wilson_lower_95": 0.6360969464398994,
-    "examples": 5565
+    "tp": 715,
+    "fp": 160,
+    "fn": 223,
+    "tn": 8632,
+    "precision": 0.8171428571428572,
+    "recall": 0.7622601279317697,
+    "f1": 0.7887479316050745,
+    "precision_wilson_lower_95": 0.7901622320273765,
+    "examples": 9730
   },
   "test": {
-    "tp": 233,
-    "fp": 114,
-    "fn": 270,
-    "tn": 3848,
-    "precision": 0.6714697406340058,
-    "recall": 0.46322067594433397,
-    "f1": 0.548235294117647,
-    "precision_wilson_lower_95": 0.6204088524622509,
-    "examples": 4465
+    "tp": 680,
+    "fp": 49,
+    "fn": 288,
+    "tn": 7761,
+    "precision": 0.9327846364883402,
+    "recall": 0.7024793388429752,
+    "f1": 0.8014142604596346,
+    "precision_wilson_lower_95": 0.9122454635518459,
+    "examples": 8778
   },
-  "elapsed_seconds": 5.023,
-  "eligible_for_serving": false,
+  "elapsed_seconds": 140.17,
+  "eligible_for_serving": true,
   "validated_language_pairs": [
     "java:java"
   ],
-  "limitations": "Java BigCloneBench sampled pilot. This measures binary Java clone labels only; it is not Python accuracy, four-type accuracy, or proof of behavior equivalence.",
-  "source_training_run": "bcb-java-pilot-20261022"
+  "limitations": "Java BigCloneBench held-out evaluation (900 train / 168 valid / 158 test disjoint functions; 9730 valid and 8778 test pairs).",
+  "source_training_run": "java-python-v3"
 }

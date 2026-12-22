@@ -34,6 +34,13 @@ class PredictionInput(BaseModel):
     pairs: list[PairInput] = Field(min_length=1, max_length=4)
 
 
+class FragmentPairScoreInput(BaseModel):
+    # Embed each unique fragment once on GPU and score all requested index pairs
+    # in one vectorized pass instead of paying O(N^2) Transformer encodings.
+    fragments: list[FragmentInput] = Field(min_length=1, max_length=64)
+    pairs: list[tuple[int, int]] = Field(min_length=1, max_length=2048)
+
+
 class BodyLimit:
     """Bound JSON bodies before parsing, including chunked requests."""
     def __init__(self, app):
@@ -96,7 +103,8 @@ def create_app(engine_factory=None):
                 "validated_language_pairs": getattr(engine, 'validated_language_pairs', []),
                 # Lets remote clients use a larger request only after the Space
                 # has deployed support for it. Older Spaces simply omit this.
-                "max_embedding_batch": 64}
+                "max_embedding_batch": 64,
+                "supports_score_pairs": True}
 
     @app.get("/health")
     def health():
@@ -127,6 +135,22 @@ def create_app(engine_factory=None):
     def predict(payload: PredictionInput):
         scores = infer(lambda: app.state.engine.predict_batch([
             (p.a.code, p.a.language, p.b.code, p.b.language) for p in payload.pairs]))
+        return {**info(), "scores": scores}
+
+    @app.post("/score_pairs", dependencies=[Depends(authorize)])
+    def score_pairs(payload: FragmentPairScoreInput):
+        count = len(payload.fragments)
+        for i, j in payload.pairs:
+            if not (0 <= i < count and 0 <= j < count):
+                raise HTTPException(422, "Pair index out of range")
+        def run():
+            codes = [f.code for f in payload.fragments]
+            langs = [f.language for f in payload.fragments]
+            engine = app.state.engine
+            if hasattr(engine, "score_fragment_pairs"):
+                return engine.score_fragment_pairs(codes, langs, payload.pairs)
+            return engine.predict_batch([(codes[i], langs[i], codes[j], langs[j]) for i, j in payload.pairs])
+        scores = infer(run)
         return {**info(), "scores": scores}
 
     return app

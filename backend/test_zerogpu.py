@@ -93,7 +93,9 @@ class ZeroTests(unittest.TestCase):
             engine=GradioSemanticEngine()
             self.assertEqual(engine.embed_batch(['x']*9,['python']*9).shape,(9,768))
             self.assertEqual(engine.predict_batch([('x','python','y','java')]*5),[.95]*5)
-            self.assertEqual(self.gpu_calls,3)
+            # 1 batched embed call (max 64) + 1 vectorized score_pairs call (instead of 4 separate GPU calls)
+            self.assertEqual(self.gpu_calls,2)
+            engine.close()
 
     def test_failure_is_explicit_and_does_not_leak_credentials(self):
         with patch.multiple(get_settings(),SEMANTIC_API_URL='https://example-clone.hf.space',SEMANTIC_API_KEY=KEY), \
@@ -123,6 +125,7 @@ class SpaceURLTests(unittest.TestCase):
                 self.assertEqual(client.call_args.args, (source,))
                 self.assertEqual(client.call_args.kwargs['token'], 'hf_test_only')
                 self.assertEqual(client.call_args.kwargs['headers'], {'X-Semantic-Api-Key':KEY})
+                engine.close()
                 client.return_value.close.assert_called_once()
 
     def test_unrelated_or_non_root_urls_rejected_before_client(self):
