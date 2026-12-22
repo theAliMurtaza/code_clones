@@ -49,6 +49,7 @@ from detector import run_detection, UploadedFile
 from git_repo import extract_public_git_repo, GitRepoError
 from refactor_export import create_refactor_package, build_refactor_result
 from google_login import router as google_auth_router
+from benchmark_reporting import load_benchmarks
 
 logging.basicConfig(
     level=logging.INFO,
@@ -764,6 +765,11 @@ def delete_job(
 # ═══════════════════════════════════════════════════════════════════════
 # STATS ROUTE
 # ═══════════════════════════════════════════════════════════════════════
+
+@app.get("/api/benchmarks", tags=["Benchmarks"])
+def benchmark_results(current_user: models.User = Depends(get_current_user)):
+    """Measured offline evaluation results only; never user-upload accuracy."""
+    return load_benchmarks()
 
 @app.get("/api/stats",
          response_model=schemas.DashboardStats,

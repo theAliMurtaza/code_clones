@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import * as path from "node:path";
 
 const SECRET_KEY = "clonescope.accessToken";
 const EXTENSIONS = new Set([".py", ".java", ".c", ".h"]);
@@ -459,6 +460,24 @@ async function analyze(context: vscode.ExtensionContext, provider: ResultsProvid
   });
 }
 
+async function supportedFilesIn(root: vscode.Uri | undefined): Promise<vscode.Uri[]> {
+  const maximum = config<number>("maxFiles");
+  const include: vscode.GlobPattern = root
+    ? new vscode.RelativePattern(root, "**/*.{py,java,c,h}")
+    : "**/*.{py,java,c,h}";
+  const exclude: vscode.GlobPattern = root
+    ? new vscode.RelativePattern(root, "**/{.git,node_modules,dist,build,.venv,venv,__pycache__}/**")
+    : IGNORED_GLOB;
+  const files = await vscode.workspace.findFiles(include, exclude, maximum + 1);
+  if (files.length > maximum) {
+    throw new Error(`Selection has more supported files than clonescope.maxFiles (${maximum}). Narrow the folder or raise that setting.`);
+  }
+  if (!files.length) {
+    throw new Error("No supported .py, .java, .c, or .h files were found in this selection.");
+  }
+  return files;
+}
+
 let latestCompletedJob: Job | undefined;
 
 function languageFor(filename: string): string {
@@ -576,11 +595,31 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!active || !isSupported(active)) { throw new Error("Open a supported .py, .java, .c, or .h file first."); }
       await analyze(context, provider, diagnostics, [active]);
     })),
+    vscode.commands.registerCommand("clonescope.analyzeFolder", run(async (selected?: vscode.Uri) => {
+      let folder = selected;
+      if (!folder) {
+        const choice = await vscode.window.showOpenDialog({
+          canSelectFiles: false,
+          canSelectFolders: true,
+          canSelectMany: false,
+          openLabel: "Analyze this folder",
+          defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+        });
+        folder = choice?.[0];
+      }
+      if (!folder || folder.scheme !== "file") {
+        throw new Error("Choose a local folder to analyze.");
+      }
+      const details = await vscode.workspace.fs.stat(folder);
+      // The Explorer action is also available when a file is right-clicked;
+      // in that case scan its containing folder rather than failing silently.
+      if ((details.type & vscode.FileType.Directory) === 0) {
+        folder = vscode.Uri.file(path.dirname(folder.fsPath));
+      }
+      await analyze(context, provider, diagnostics, await supportedFilesIn(folder));
+    })),
     vscode.commands.registerCommand("clonescope.analyzeWorkspace", run(async () => {
-      const maximum = config<number>("maxFiles");
-      const files = await vscode.workspace.findFiles("**/*.{py,java,c,h}", IGNORED_GLOB, maximum + 1);
-      if (files.length > maximum) { throw new Error("Workspace has more supported files than clonescope.maxFiles. Narrow the workspace or raise that setting."); }
-      await analyze(context, provider, diagnostics, files);
+      await analyze(context, provider, diagnostics, await supportedFilesIn(undefined));
     })),
     vscode.commands.registerCommand("clonescope.previewRefactor", run(() => previewRefactor(context))),
     vscode.commands.registerCommand("clonescope.downloadRefactorPackage", run(() => downloadRefactorPackage(context))),

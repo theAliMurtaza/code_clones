@@ -21,7 +21,9 @@ select the generated `.vsix` file.
 1. Set `clonescope.apiBaseUrl` if your deployed API URL differs from the default.
 2. Run **CloneScope: Sign In** once and enter the same email/password used in
    CloneScope. The JWT is stored by VS Code Secret Storage, not in settings.
-3. Run **CloneScope: Analyze Active File** or **CloneScope: Analyze Workspace**.
+3. Run **CloneScope: Analyze Active File**, **CloneScope: Analyze Folder**, or
+   **CloneScope: Analyze Workspace**. To scan one folder, right-click that
+   folder in the Explorer and select **CloneScope: Analyze Folder**.
 4. Select a result under the Explorer's **CloneScope** view to open its source
    region. Informational diagnostics also mark both regions.
 5. Run **CloneScope: Preview Refactor for Latest Analysis** to choose any

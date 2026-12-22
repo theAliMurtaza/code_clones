@@ -2,7 +2,7 @@
   "name": "clonescope",
   "displayName": "CloneScope",
   "description": "Detect copied and structurally similar code in the active file or workspace.",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "publisher": "ali-eng",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/theAliMurtaza/code_clones" },
@@ -22,6 +22,7 @@
       { "command": "clonescope.setApiUrl", "title": "CloneScope: Set API Base URL" },
       { "command": "clonescope.signOut", "title": "CloneScope: Sign Out" },
       { "command": "clonescope.analyzeActiveFile", "title": "CloneScope: Analyze Active File" },
+      { "command": "clonescope.analyzeFolder", "title": "CloneScope: Analyze Folder" },
       { "command": "clonescope.analyzeWorkspace", "title": "CloneScope: Analyze Workspace" },
       { "command": "clonescope.previewRefactor", "title": "CloneScope: Preview Refactor for Latest Analysis" },
       { "command": "clonescope.downloadRefactorPackage", "title": "CloneScope: Download Improved Code Package" },
@@ -33,6 +34,7 @@
         { "command": "clonescope.analyzeActiveFile", "when": "resourceExtname == .py || resourceExtname == .java || resourceExtname == .c || resourceExtname == .h", "group": "navigation@20" }
       ],
       "explorer/context": [
+        { "command": "clonescope.analyzeFolder", "when": "resourceScheme == file", "group": "navigation@20" },
         { "command": "clonescope.analyzeWorkspace", "when": "resourceScheme == file", "group": "navigation@20" },
         { "command": "clonescope.previewRefactor", "when": "resourceScheme == file", "group": "navigation@21" },
         { "command": "clonescope.downloadRefactorPackage", "when": "resourceScheme == file", "group": "navigation@22" }

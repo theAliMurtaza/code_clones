@@ -136,6 +136,7 @@ export const api = {
     }
   },
   deleteJob: (id, token)    => req(`/api/jobs/${id}`, { method: 'DELETE', silent: true }, token),
+  benchmarks:(token)        => req('/api/benchmarks', { silent: true }, token),
   stats:     (token)        => req('/api/stats', { silent: true }, token),
 }
 
