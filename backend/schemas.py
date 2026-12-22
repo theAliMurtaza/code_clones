@@ -169,9 +169,16 @@ class RefactorRequest(BaseModel):
 
 
 # ── Stats (dashboard) ─────────────────────────────────────────────────
+class WeeklyActivity(BaseModel):
+    date: str
+    day: str
+    analyses: int
+
+
 class DashboardStats(BaseModel):
     total_jobs:       int
     total_pairs:      int
     total_fragments:  int
     avg_f1:           Optional[float]
     type_distribution: dict[str, int]
+    weekly_activity:  list[WeeklyActivity]

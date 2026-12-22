@@ -25,7 +25,7 @@ import logging
 import io
 from pathlib import Path
 from threading import Lock
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Optional
 
 from fastapi import (
@@ -798,6 +798,24 @@ def dashboard_stats(
         "Type-3": sum(j.type3_count for j in jobs),
         "Type-4": sum(j.type4_count for j in jobs),
     }
+    # A stable UTC seven-day series gives the chart real zeroes for quiet days
+    # rather than fabricated activity. Count completed jobs at completion time.
+    today = datetime.now(timezone.utc).date()
+    days = [today - timedelta(days=offset) for offset in range(6, -1, -1)]
+    activity = {day: 0 for day in days}
+    for job in jobs:
+        timestamp = job.completed_at or job.created_at
+        if timestamp is None:
+            continue
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        day = timestamp.astimezone(timezone.utc).date()
+        if day in activity:
+            activity[day] += 1
+    weekly_activity = [
+        {"date": day.isoformat(), "day": day.strftime("%a"), "analyses": activity[day]}
+        for day in days
+    ]
 
     return schemas.DashboardStats(
         total_jobs        = total_jobs,
@@ -805,4 +823,5 @@ def dashboard_stats(
         total_fragments   = total_fragments,
         avg_f1            = None,   # computed offline in evaluation module
         type_distribution = distribution,
+        weekly_activity   = weekly_activity,
     )

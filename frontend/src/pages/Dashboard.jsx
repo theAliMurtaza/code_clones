@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { useApp } from '../context/AppContext'
 import { StatCard, Spinner, Badge, EmptyState, TableSkeleton } from '../components/UI'
-import { WEEKLY_ACTIVITY, STATUS_BADGE, STATUS_LABEL, CLONE_TYPE_META, formatDate } from '../utils/data'
+import { STATUS_BADGE, STATUS_LABEL, CLONE_TYPE_META, formatDate } from '../utils/data'
 import { api } from '../utils/api'
 import {
   ArrowRight,
@@ -31,6 +31,7 @@ export default function Dashboard() {
     { type: 'Type-4', n: dashStats.type_distribution?.['Type-4'] ?? 0, color: '#7c3aed' },
   ] : []
   const total = dist.reduce((a, d) => a + d.n, 0)
+  const weeklyActivity = dashStats?.weekly_activity || []
 
   const openProject = async (jobId) => {
     setOpeningId(jobId)
@@ -201,7 +202,7 @@ export default function Dashboard() {
             </div>
             <div className="px-4 pb-4 pt-3">
               <ResponsiveContainer width="100%" height={110}>
-                <BarChart data={WEEKLY_ACTIVITY} barSize={16}>
+                <BarChart data={weeklyActivity} barSize={16}>
                   <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                   <Tooltip
                     contentStyle={{
@@ -214,9 +215,9 @@ export default function Dashboard() {
                     }}
                     cursor={{ fill: 'rgba(5, 150, 105, .07)' }}
                   />
-                  <Bar dataKey="v" name="Analyses" radius={[4, 4, 0, 0]}>
-                    {WEEKLY_ACTIVITY.map((_, i) => (
-                      <Cell key={i} fill={i === WEEKLY_ACTIVITY.length - 1 ? '#059669' : '#cbd5e1'} />
+                  <Bar dataKey="analyses" name="Completed analyses" radius={[4, 4, 0, 0]}>
+                    {weeklyActivity.map((_, i) => (
+                      <Cell key={i} fill={i === weeklyActivity.length - 1 ? '#059669' : '#cbd5e1'} />
                     ))}
                   </Bar>
                 </BarChart>

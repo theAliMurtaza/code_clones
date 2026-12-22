@@ -1,5 +1,6 @@
 // Shared primitive components — buttons, cards, badges, loaders, dialogs.
 import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { Trash2, X } from 'lucide-react'
 
 export function Btn({ children, variant = 'primary', size = '', onClick, disabled, busy = false, className = '', type = 'button' }) {
@@ -183,61 +184,69 @@ export function ConfirmDialog({ open, title, message, confirmLabel = 'Delete', b
   useEffect(() => {
     if (!open) return
     const onKey = e => { if (e.key === 'Escape' && !busy) onCancel?.() }
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = previousOverflow
+    }
   }, [open, busy, onCancel])
 
   if (!open) return null
-  return (
-    <div
-      className="fixed inset-0 z-[160] flex items-center justify-center bg-slate-900/45 backdrop-blur-[3px] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-dialog-title"
-      onClick={() => !busy && onCancel?.()}
-    >
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] overflow-y-auto bg-slate-900/45 p-4 backdrop-blur-[3px]">
       <div
-        className="w-full max-w-md rounded-2xl bg-surface border border-b1 p-6 shadow-[0_24px_60px_rgba(15,23,42,.2)] animate-slideIn"
-        onClick={e => e.stopPropagation()}
+        className="flex min-h-[calc(100dvh-2rem)] items-center justify-center"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-dialog-title"
+        onClick={() => !busy && onCancel?.()}
       >
-        <div className="flex items-start justify-between gap-4">
-          <div className="w-10 h-10 rounded-xl bg-rose/10 border border-rose/20 text-rose flex items-center justify-center flex-shrink-0">
-            <Trash2 size={18} strokeWidth={1.9} aria-hidden="true" />
+        <div
+          className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-b1 bg-surface p-6 shadow-[0_24px_60px_rgba(15,23,42,.2)] animate-slideIn"
+          onClick={e => e.stopPropagation()}
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div className="w-10 h-10 rounded-xl bg-rose/10 border border-rose/20 text-rose flex items-center justify-center flex-shrink-0">
+              <Trash2 size={18} strokeWidth={1.9} aria-hidden="true" />
+            </div>
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={busy}
+              aria-label="Close confirmation dialog"
+              className="action-icon-btn -mt-1 -mr-1"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={busy}
-            aria-label="Close confirmation dialog"
-            className="action-icon-btn -mt-1 -mr-1"
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
 
-        <h3 id="confirm-dialog-title" className="mt-4 text-base font-semibold text-t1">
-          {title}
-        </h3>
-        <p className="mt-1.5 text-sm text-t2 leading-relaxed">
-          {message}
-        </p>
+          <h3 id="confirm-dialog-title" className="mt-4 text-base font-semibold text-t1">
+            {title}
+          </h3>
+          <p className="mt-1.5 text-sm text-t2 leading-relaxed">
+            {message}
+          </p>
 
-        <div className="mt-6 flex items-center justify-end gap-2.5">
-          <button type="button" onClick={onCancel} disabled={busy} className="btn btn-ghost btn-sm">
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={busy}
-            aria-busy={busy || undefined}
-            className="btn btn-sm bg-rose text-white border-rose hover:bg-[#be123c] hover:border-[#be123c]"
-          >
-            {busy ? <Spinner size={14} className="text-white" /> : <Trash2 size={14} aria-hidden="true" />}
-            {busy ? 'Deleting…' : confirmLabel}
-          </button>
+          <div className="mt-6 flex items-center justify-end gap-2.5">
+            <button type="button" onClick={onCancel} disabled={busy} className="btn btn-ghost btn-sm">
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={busy}
+              aria-busy={busy || undefined}
+              className="btn btn-sm bg-rose text-white border-rose hover:bg-[#be123c] hover:border-[#be123c]"
+            >
+              {busy ? <Spinner size={14} className="text-white" /> : <Trash2 size={14} aria-hidden="true" />}
+              {busy ? 'Deleting…' : confirmLabel}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
