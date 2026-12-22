@@ -35,8 +35,8 @@ export default function Benchmark() {
     <div className="animate-fadeUp max-w-7xl mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-t1">Measured Evaluations</h1>
-          <p className="mt-1 text-sm text-t2">Precision, recall, and F1 are calculated from labelled held-out pairs recorded by evaluation runs.</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-t1">Java &amp; Python Evaluations</h1>
+          <p className="mt-1 text-sm text-t2">Precision, recall, and F1 are calculated from labelled held-out Java/Python pairs recorded by evaluation runs.</p>
         </div>
         <button type="button" className="btn btn-ghost btn-sm" onClick={load} disabled={loading}>
           {loading ? <Spinner size={13} strokeWidth={3} /> : <RefreshCw size={14} />}
@@ -52,7 +52,7 @@ export default function Benchmark() {
         <div className="card p-8 text-center">
           <Database size={25} className="mx-auto text-t3 mb-3" />
           <h2 className="card-title">No measured evaluation is available</h2>
-          <p className="mt-2 text-sm text-t2 max-w-xl mx-auto">This screen intentionally does not invent accuracy values. Run a labelled held-out evaluation to record precision, recall, F1, confusion-matrix counts, and timing.</p>
+          <p className="mt-2 text-sm text-t2 max-w-xl mx-auto">This screen intentionally does not invent accuracy values. Run a labelled held-out Java or Python evaluation to record precision, recall, F1, confusion-matrix counts, and timing.</p>
         </div>
       ) : <>
         <div className="card p-6">
@@ -105,7 +105,7 @@ export default function Benchmark() {
                   {rows.map(({ run, ...evaluation }) => (
                     <tr key={`${run.id}-${evaluation.split}`} className="hover:bg-bg/80 transition-colors">
                       <td className="px-4 py-3.5 max-w-[260px]"><div className="font-semibold text-t1 truncate">{run.encoder}</div><div className="text-[11px] text-t3 truncate">{run.language_pairs?.join(', ') || 'Scope not recorded'} · {run.id}</div></td>
-                      <td className="px-4 py-3.5"><span className="badge badge-blue capitalize">{evaluation.split}</span></td>
+                      <td className="px-4 py-3.5"><span className={run.eligible_for_serving ? 'badge badge-green capitalize' : 'badge badge-amber capitalize'}>{evaluation.split}{run.eligible_for_serving ? '' : ' · pilot'}</span></td>
                       <td className="px-4 py-3.5 font-mono tabular-nums">{evaluation.examples}</td>
                       <td className="px-4 py-3.5 font-mono tabular-nums text-emerald">{evaluation.tp}</td>
                       <td className="px-4 py-3.5 font-mono tabular-nums text-rose-600">{evaluation.fp}</td>

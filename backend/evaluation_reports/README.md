@@ -1,7 +1,8 @@
 # Published evaluation reports
 
-Place a metrics-only `model.json` artifact from a labelled held-out evaluation
-here to show it on the CloneScope **Measured Evaluations** page after deployment.
+Place a metrics-only `model.json` artifact from a labelled held-out **Java or
+Python** evaluation here to show it on the CloneScope **Measured Evaluations**
+page after deployment. C-only artifacts are intentionally excluded from this UI.
 
 Use the helper from `backend/`:
 

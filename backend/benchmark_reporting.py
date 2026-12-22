@@ -13,9 +13,9 @@ from typing import Any
 
 
 ARTIFACT = Path(__file__).resolve().parent / "saved_models" / "model.json"
-TRAINING_RUNS = Path(__file__).resolve().parent / "training_runs"
 EVALUATION_REPORTS = Path(__file__).resolve().parent / "evaluation_reports"
 _SPLITS = ("validation", "test")
+_PROJECT_LANGUAGES = frozenset({"java", "python"})
 
 
 def _number(value: Any) -> float | None:
@@ -58,6 +58,25 @@ def _combined(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
             "precision": precision, "recall": recall, "f1": f1}
 
 
+def _language_pairs(raw: dict[str, Any]) -> list[str]:
+    """Read explicit language metadata, with a conservative legacy fallback."""
+    pairs = raw.get("validated_language_pairs")
+    if isinstance(pairs, list) and all(isinstance(pair, str) for pair in pairs) and pairs:
+        return pairs
+    description = " ".join(str(raw.get(key, "")) for key in ("scope", "limitations", "training_mode")).lower()
+    if "java" in description:
+        return ["java:java"]
+    if "python" in description:
+        return ["python:python"]
+    if "c" in description:
+        return ["c:c"]
+    return []
+
+
+def _is_project_language_evaluation(pairs: list[str]) -> bool:
+    return bool(pairs) and all(set(pair.split(":")) <= _PROJECT_LANGUAGES for pair in pairs)
+
+
 def _empty() -> dict[str, Any]:
     return {"runs": [], "summary": {"evaluation_count": 0, "macro": None, "pooled": None,
                                        "average_experiment_seconds": None}}
@@ -69,9 +88,8 @@ def _artifact_paths(artifact: Path | None) -> list[Path]:
     paths = [ARTIFACT]
     if EVALUATION_REPORTS.is_dir():
         paths.extend(sorted(EVALUATION_REPORTS.glob("*.json")))
-    if TRAINING_RUNS.is_dir():
-        paths.extend(sorted(TRAINING_RUNS.glob("*/model.json")))
-    # A copied active artifact can also be a historical run; report it once.
+    # Training runs are intentionally local/ignored; only published metrics-only
+    # reports belong in the hosted application.
     unique = []
     for path in paths:
         if path not in unique:
@@ -101,15 +119,17 @@ def load_benchmarks(artifact: Path | None = None) -> dict[str, Any]:
             continue
         seen_digests.add(digest)
         elapsed = _number(raw.get("elapsed_seconds"))
-        language_pairs = raw.get("validated_language_pairs")
+        language_pairs = _language_pairs(raw)
+        if not _is_project_language_evaluation(language_pairs):
+            continue
         runs.append({
             "id": digest,
-            "artifact": (str(candidate.relative_to(TRAINING_RUNS)) if candidate.is_relative_to(TRAINING_RUNS)
-                         else str(candidate.relative_to(EVALUATION_REPORTS)) if candidate.is_relative_to(EVALUATION_REPORTS)
+            "artifact": (str(candidate.relative_to(EVALUATION_REPORTS)) if candidate.is_relative_to(EVALUATION_REPORTS)
                          else candidate.name),
             "encoder": raw.get("encoder", "unknown"),
             "training_mode": raw.get("training_mode", "unknown"),
-            "language_pairs": language_pairs if isinstance(language_pairs, list) else [],
+            "language_pairs": language_pairs,
+            "eligible_for_serving": raw.get("eligible_for_serving") is True,
             "scope": raw.get("limitations", "No evaluation scope recorded."),
             # This is whole-experiment wall-clock time, deliberately not inference latency.
             "experiment_seconds": elapsed if elapsed is not None and elapsed >= 0 else None,

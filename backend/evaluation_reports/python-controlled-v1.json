@@ -1,0 +1,59 @@
+{
+  "format": "clonescope-python-controlled-evaluation-v1",
+  "encoder": "microsoft/graphcodebert-base",
+  "training_mode": "base GraphCodeBERT embedding detector; no Python fine-tuning",
+  "threshold": 0.5,
+  "threshold_selection": "production detector threshold; no threshold tuning on this suite",
+  "validation": {
+    "tp": 5,
+    "fp": 2,
+    "fn": 0,
+    "tn": 3,
+    "precision": 0.7142857142857143,
+    "recall": 1.0,
+    "f1": 0.8333333333333333,
+    "precision_wilson_lower_95": 0.35892909014821267,
+    "examples": 10,
+    "detected_types": [
+      "Type-2",
+      "Type-4",
+      "Type-4",
+      "Type-4",
+      "Type-4",
+      null,
+      null,
+      "Type-3",
+      null,
+      "Type-3"
+    ]
+  },
+  "test": {
+    "tp": 2,
+    "fp": 3,
+    "fn": 3,
+    "tn": 2,
+    "precision": 0.4,
+    "recall": 0.4,
+    "f1": 0.4000000000000001,
+    "precision_wilson_lower_95": 0.11761823115925325,
+    "examples": 10,
+    "detected_types": [
+      "Type-4",
+      null,
+      null,
+      null,
+      "Type-3",
+      null,
+      null,
+      "Type-3",
+      "Type-3",
+      "Type-3"
+    ]
+  },
+  "elapsed_seconds": 11.706,
+  "eligible_for_serving": false,
+  "validated_language_pairs": [
+    "python:python"
+  ],
+  "limitations": "Controlled hand-authored Python suite (10 validation and 10 test pairs). It is a regression evaluation of the current detector, not a public or representative Python benchmark and not proof of behavior equivalence."
+}

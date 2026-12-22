@@ -11,7 +11,7 @@ class BenchmarkReportingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             artifact = Path(tmp) / "model.json"
             artifact.write_text(json.dumps({
-                "encoder": "test-encoder", "elapsed_seconds": 12.5,
+                "encoder": "test-encoder", "scope": "Java held-out evaluation", "elapsed_seconds": 12.5,
                 "validated_language_pairs": ["java:java"], "limitations": "held-out only",
                 "validation": {"tp": 8, "fp": 2, "fn": 2, "tn": 8, "examples": 20,
                                "precision": .8, "recall": .8, "f1": .8},
